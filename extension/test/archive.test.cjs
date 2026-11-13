@@ -222,6 +222,69 @@ test('a relaunch ends the last run\'s period as Safari quit and carries the rest
   assert.deepEqual(carried(last(second)), [[true, true, false]])
 })
 
+test('each window carries its key in the period', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a'), tab(2, 11, 'b')] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a'), tab(2, 11, 'b'), tab(3, 11, 'c')])
+  await h.advance(3000)
+  assert.deepEqual(last(h).windows.map(window => window.windowId), ['10', '11'])
+  const live = await h.tracker.live()
+  assert.equal(live.id, last(h).id)
+  assert.deepEqual(live.openWindowIds.sort(), ['10', '11'])
+})
+
+test('windows the library closes keep every page, earlier ones included', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a', { index: 0 }), tab(2, 11, 'b', { index: 0 })] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a', { index: 0 }), tab(3, 10, 'c', { index: 1 }), tab(2, 11, 'b', { index: 0 })])
+  await h.advance(3000)
+  const id = last(h).id
+
+  const closing = await h.tracker.closeWindows(id, ['10', '99'])
+  assert.deepEqual(closing.sort(), [1, 3])
+  // The browser closes them one by one, as it does when the library's own
+  // window stays open: a page from before the period is still kept.
+  h.tracker.tabRemoved(1, { windowId: 10, isWindowClosing: false })
+  h.tracker.tabRemoved(3, { windowId: 10, isWindowClosing: false })
+  h.setTabs([tab(2, 11, 'b', { index: 0 })])
+  await h.tracker.writeNow()
+  assert.deepEqual(titles(last(h)), [['a', 'c'], ['b']])
+  assert.deepEqual(carried(last(h)), [[true, false], [true]])
+  assert.deepEqual(last(h).windows.map(window => window.closed), [true, false])
+  assert.match(last(h).windows[0].windowId, /^10@/)
+  assert.deepEqual((await h.tracker.live()).openWindowIds, ['11'])
+
+  // Browsing on in the window that stayed open is a new window of the period.
+  await open(h, [tab(4, 10, 'd', { index: 1 }), tab(2, 11, 'b', { index: 0 })])
+  await h.advance(3000)
+  assert.deepEqual(titles(last(h)), [['a', 'c'], ['b'], ['d']])
+  assert.deepEqual(last(h).windows.map(window => window.windowId).slice(1), ['11', '10'])
+})
+
+test('only the period being recorded can be closed from the library', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a')] })
+  await h.tracker.start(false)
+  assert.deepEqual(await h.tracker.closeWindows('some-other-period', ['10']), [])
+})
+
+test('a closed window the library deletes leaves the period; an open one stays', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a'), tab(2, 11, 'b')] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a'), tab(2, 11, 'b'), tab(3, 11, 'c')])
+  h.tracker.windowRemoved(10)
+  h.setTabs([tab(2, 11, 'b'), tab(3, 11, 'c')])
+  await h.advance(3000)
+  const id = last(h).id
+  assert.deepEqual(titles(last(h)), [['a'], ['b', 'c']])
+
+  await h.tracker.dropWindow(id, '11')
+  await h.tracker.dropWindow(id, '10')
+  assert.deepEqual(titles(last(h)), [['b', 'c']])
+  await open(h, [tab(2, 11, 'b'), tab(3, 11, 'c'), tab(4, 11, 'd')])
+  await h.advance(3000)
+  assert.deepEqual(titles(last(h)), [['b', 'c', 'd']])
+})
+
 test('a period the user deleted while it went on gives way to a new one', async () => {
   const h = harness({ tabs: [tab(1, 10, 'a')] })
   await h.tracker.start(false)
@@ -298,6 +361,18 @@ test('maps the dashboard archive commands and answers', () => {
     { kind: 'native', method: 'archive.delete', params: { ids: ['x'] } })
   const keep = background.dashboardCommandToOperation({ cmd: 'KeepArchiveEntry', id: 'x', title: 'T' })
   assert.deepEqual(keep, { kind: 'native', method: 'archive.keep', params: { id: 'x', title: 'T' } })
+  const keepWindow = background.dashboardCommandToOperation(
+    { cmd: 'KeepArchiveEntry', id: 'x', title: '', windowIndex: 1, windowId: '11' })
+  assert.deepEqual(keepWindow,
+    { kind: 'native', method: 'archive.keep', params: { id: 'x', title: '', windowIndex: 1, windowId: '11' } })
+  assert.deepEqual(background.dashboardCommandToOperation(
+    { cmd: 'DeleteArchiveWindow', id: 'x', windowIndex: -1, windowId: 3, query: 'swift' }),
+  { kind: 'native', method: 'archive.deleteWindow', params: { id: 'x', query: 'swift' } })
+  assert.deepEqual(background.dashboardCommandToOperation(
+    { cmd: 'CloseArchiveWindows', id: 'x', windowIds: ['10', 11] }),
+  { kind: 'archive-close', method: 'archive.close', params: { id: 'x', windowIds: ['10'] } })
+  assert.deepEqual(background.dashboardMessagesFor(keepWindow, { sessions: [] }).pop(),
+    { cmd: 'ArchiveKept', id: 'x', windowIndex: 1, ok: true })
 
   // A search rides along, trimmed, on every command that answers with a list.
   assert.deepEqual(background.dashboardCommandToOperation({ cmd: 'ListArchive', query: ' swift ' }),
@@ -319,4 +394,44 @@ test('maps the dashboard archive commands and answers', () => {
 
 test('an archive change reaches open dashboards as ArchiveChanged', () => {
   assert.deepEqual(background.dashboardMessageForEvent({ event: 'archive.changed' }), { cmd: 'ArchiveChanged' })
+})
+
+test('the library closes a period\'s windows here and gets the list with what is still open', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a'), tab(2, 11, 'b')] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a'), tab(2, 11, 'b'), tab(3, 11, 'c')])
+  await h.advance(3000)
+  const id = last(h).id
+  const removed = []
+  const requests = []
+  const controller = background.createController({
+    browserApi: {
+      async removeTabs(ids) {
+        removed.push(...ids)
+        h.setTabs([tab(1, 10, 'a')])
+      }
+    },
+    client: {
+      async request(method, params) {
+        requests.push([method, params])
+        return { entries: [], enabled: true }
+      }
+    },
+    archive: h.tracker
+  })
+
+  const answer = await controller.handleDashboard({ cmd: 'CloseArchiveWindows', id, windowIds: ['11'], query: 'b' })
+  assert.deepEqual(removed.sort(), [2, 3])
+  assert.deepEqual(titles(last(h)), [['a'], ['b', 'c']], 'written before the list is asked for')
+  assert.deepEqual(last(h).windows.map(window => window.closed), [false, true])
+  assert.deepEqual(requests, [['archive.list', { query: 'b' }]])
+  assert.deepEqual(answer.messages, [{
+    cmd: 'ReturnArchive',
+    archive: { entries: [], enabled: true, live: { id, openWindowIds: ['10'] } }
+  }])
+
+  // A deleted window leaves the period before the app is asked.
+  await controller.handleDashboard({ cmd: 'DeleteArchiveWindow', id, windowIndex: 1, windowId: last(h).windows[1].windowId })
+  assert.deepEqual(titles(last(h)), [['a']])
+  assert.equal(requests[requests.length - 1][0], 'archive.deleteWindow')
 })

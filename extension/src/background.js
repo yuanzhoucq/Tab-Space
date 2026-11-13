@@ -316,7 +316,9 @@
 
   // The period as the app keeps it: its windows in the order they were first
   // seen, each with its pages in tab order. A page from before the period
-  // counts only while it is open, or as part of a window that closed.
+  // counts only while it is open, or as part of a window that closed. Each
+  // window carries its key in the period, which the library hands back to
+  // close or delete it.
   function archivePeriodPayload(period, openTabs) {
     const windows = []
     for (const windowId of period.windowOrder) {
@@ -327,6 +329,7 @@
         .sort((a, b) => (a.index || 0) - (b.index || 0))
       if (pages.length === 0) continue
       windows.push({
+        windowId: String(windowId),
         closed: period.closedWindows.includes(windowId),
         pages: pages.map(page => ({ title: page.title || page.url, url: page.url, carried: Boolean(page.carried) }))
       })
@@ -402,6 +405,15 @@
     function addPage(tabId, tab, carried) {
       period.pages[tabId] = { url: tab.url, title: tab.title || tab.url, windowId: tab.windowId, index: tab.index, carried }
       if (!period.windowOrder.includes(tab.windowId)) period.windowOrder.push(tab.windowId)
+    }
+
+    // The keys of the period's windows that have a page open now.
+    function openWindowKeys() {
+      const keys = new Set()
+      for (const [tabId, page] of Object.entries(period.pages)) {
+        if (cache.tabs[tabId] && !page.closedAlone && !page.windowClosed) keys.add(String(page.windowId))
+      }
+      return keys
     }
 
     // A new period holds every open tab as a page from before it.
@@ -638,7 +650,8 @@
           await touch(at)
           delete cache.tabs[tabId]
           const page = period.pages[tabId]
-          if (page) {
+          // A page the library closed is already filed with its window.
+          if (page && !page.windowClosed) {
             if (isSuppressed(tabId, at)) delete period.pages[tabId]
             else if (removeInfo && removeInfo.isWindowClosing) page.windowClosed = true
             else page.closedAlone = true
@@ -673,6 +686,68 @@
         for (const id of [].concat(tabIds || [])) {
           if (Number.isInteger(id)) suppressed.set(id, until)
         }
+      },
+      // The period this browser is recording and the keys of its windows
+      // that are open now: what the library may close here.
+      live() {
+        return serial(async () => {
+          await load()
+          if (!period) return null
+          return { id: period.id, openWindowIds: [...openWindowKeys()] }
+        })
+      },
+      // The library closes these windows of period `id`. Their pages stay in
+      // the period as a closed window's do, whatever events the browser sends
+      // as the tabs go, and the ids of the tabs to close are returned. The
+      // closed pages are filed under a key of their own, so a window that
+      // stays open, such as the library's, files later pages as a new one.
+      closeWindows(id, windowIds) {
+        const at = now()
+        return serial(async () => {
+          await load()
+          if (!period || period.id !== id) return []
+          const open = openWindowKeys()
+          const closing = new Set([].concat(windowIds || []).map(String).filter(key => open.has(key)))
+          const renamed = new Map()
+          const tabIds = []
+          for (const [tabId, page] of Object.entries(period.pages)) {
+            const key = String(page.windowId)
+            if (!closing.has(key)) continue
+            if (!renamed.has(key)) renamed.set(key, `${key}@${at}`)
+            page.windowId = renamed.get(key)
+            if (page.closedAlone || page.windowClosed) continue
+            page.windowClosed = true
+            if (cache.tabs[tabId]) tabIds.push(Number(tabId))
+            delete cache.tabs[tabId]
+          }
+          for (const [key, closedKey] of renamed) {
+            const index = period.windowOrder.findIndex(windowId => String(windowId) === key)
+            if (index >= 0) period.windowOrder.splice(index, 1, closedKey)
+            else period.windowOrder.push(closedKey)
+            period.closedWindows.push(closedKey)
+          }
+          if (renamed.size > 0) await save()
+          return tabIds
+        })
+      },
+      // The library deleted a closed window of period `id`: its pages leave
+      // the period, so the next write does not bring the window back. An
+      // open window is left alone; its tabs would only come back as new pages.
+      dropWindow(id, windowId) {
+        return serial(async () => {
+          await load()
+          if (!period || period.id !== id || typeof windowId !== "string") return
+          if (openWindowKeys().has(windowId)) return
+          let dropped = false
+          for (const [tabId, page] of Object.entries(period.pages)) {
+            if (String(page.windowId) !== windowId) continue
+            delete period.pages[tabId]
+            dropped = true
+          }
+          if (!dropped) return
+          await save()
+          await write()
+        })
       },
       writeNow() {
         return serial(write)
@@ -849,6 +924,8 @@
             ...archiveQueryParam(msg)
           }
         }
+      // With a window, only that window's pages are kept, and the entry
+      // stays.
       case "KeepArchiveEntry":
         return {
           kind: "native",
@@ -856,6 +933,29 @@
           params: {
             id: typeof msg.id === "string" ? msg.id : "",
             title: typeof msg.title === "string" ? msg.title : "",
+            ...archiveWindowParams(msg),
+            ...archiveQueryParam(msg)
+          }
+        }
+      case "DeleteArchiveWindow":
+        return {
+          kind: "native",
+          method: "archive.deleteWindow",
+          params: {
+            id: typeof msg.id === "string" ? msg.id : "",
+            ...archiveWindowParams(msg),
+            ...archiveQueryParam(msg)
+          }
+        }
+      // Closing happens in this browser, which records the period; the app
+      // only lists the result.
+      case "CloseArchiveWindows":
+        return {
+          kind: "archive-close",
+          method: "archive.close",
+          params: {
+            id: typeof msg.id === "string" ? msg.id : "",
+            windowIds: Array.isArray(msg.windowIds) ? msg.windowIds.filter(id => typeof id === "string") : [],
             ...archiveQueryParam(msg)
           }
         }
@@ -912,11 +1012,26 @@
     return query ? { query } : {}
   }
 
+  // One window of an entry: its place in the entry, and its key in the
+  // period when the browser sent one.
+  function archiveWindowParams(msg) {
+    return {
+      ...(Number.isInteger(msg.windowIndex) && msg.windowIndex >= 0 ? { windowIndex: msg.windowIndex } : {}),
+      ...(typeof msg.windowId === "string" && msg.windowId ? { windowId: msg.windowId } : {})
+    }
+  }
+
   // ArchiveKept answers KeepArchiveEntry either way. Like ReturnSplitSaved it
   // carries a refusal as a message, because the Safari direct bridge has no
   // request-error channel.
   function archiveKeptMessage(operation, error) {
-    const message = { cmd: "ArchiveKept", id: (operation.params && operation.params.id) || "", ok: !error }
+    const params = operation.params || {}
+    const message = {
+      cmd: "ArchiveKept",
+      id: params.id || "",
+      ...(params.windowIndex !== undefined ? { windowIndex: params.windowIndex } : {}),
+      ok: !error
+    }
     if (error) {
       message.error = error.code || "save_failed"
       if (error.details && error.details.limit !== undefined) message.limit = error.details.limit
@@ -983,7 +1098,7 @@
           : {})
       }]
     }
-    if (operation.method === "archive.list" || operation.method === "archive.delete") {
+    if (["archive.list", "archive.delete", "archive.deleteWindow", "archive.close"].includes(operation.method)) {
       return [{ cmd: "ReturnArchive", archive: result || {} }]
     }
     if (operation.method === "archive.keep") {
@@ -1881,6 +1996,11 @@
       const operation = dashboardCommandToOperation(message)
       let result
       if (operation.method === "archive.list" && archive) await archive.retryOutbox()
+      // A deleted window of the period this browser is recording leaves it
+      // here first, so no later write brings it back.
+      if (operation.method === "archive.deleteWindow" && archive) {
+        await archive.dropWindow(operation.params.id, operation.params.windowId)
+      }
       if (operation.kind === "native") {
         try {
           result = await client.request(operation.method, operation.params)
@@ -1905,12 +2025,41 @@
         result = operation.result
       } else if (operation.kind === "browser-command") {
         result = await browserCommand(operation.method, operation.params)
+      } else if (operation.kind === "archive-close") {
+        result = await closeArchiveWindows(operation.params)
       } else if (operation.method === "dashboard.open") {
         result = await openDashboard()
       } else {
         result = await restoreSessions(operation.params.sessions)
       }
-      return { messages: dashboardMessagesFor(operation, result), result }
+      const messages = dashboardMessagesFor(operation, result)
+      // What this browser can close is known only here, so it rides along
+      // with every list the library gets through it.
+      if (archive && messages.some(item => item.cmd === "ReturnArchive")) {
+        const live = await archive.live()
+        for (const item of messages) {
+          if (item.cmd === "ReturnArchive" && live) item.archive = { ...item.archive, live }
+        }
+      }
+      return { messages, result }
+    }
+
+    // Closes windows of the period this browser is recording, then answers
+    // with the archive as the app now has it. The tabs go without being
+    // suppressed: their pages are what the period keeps.
+    async function closeArchiveWindows(params) {
+      if (!archive) throw new BridgeError("archive_unavailable", "This browser does not auto-save.")
+      const tabIds = await archive.closeWindows(params.id, params.windowIds)
+      if (tabIds.length > 0) {
+        try {
+          await browserApi.removeTabs(tabIds)
+        } catch (_) {
+          // One tab already gone fails the whole call in some browsers.
+          await Promise.all(tabIds.map(id => browserApi.removeTabs([id]).catch(() => {})))
+        }
+      }
+      await archive.writeNow()
+      return client.request("archive.list", params.query ? { query: params.query } : {})
     }
 
     return {

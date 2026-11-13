@@ -114,7 +114,8 @@ async function openDashboard(page, options = {}) {
     archiveEntries,
     archiveOlderEntries,
     archiveRetentionDays,
-    archiveHiddenCount
+    archiveHiddenCount,
+    archiveLive
   }) => {
     const clone = value => JSON.parse(JSON.stringify(value))
     const settingsKey = 'tabspace-e2e-settings'
@@ -147,6 +148,8 @@ async function openDashboard(page, options = {}) {
     let currentArchive = clone(archiveEntries || [])
     // Days past the first page of the list, which only a search reaches.
     let olderArchive = clone(archiveOlderEntries || [])
+    // The period this browser records, as the extension adds it to a list.
+    let currentLive = archiveLive ? clone(archiveLive) : null
     const archiveMatches = query => {
       const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean)
       if (terms.length === 0) return currentArchive
@@ -161,7 +164,8 @@ async function openDashboard(page, options = {}) {
         firstPage: true,
         lastCapturedAt: currentArchive.length > 0 ? currentArchive[0].updatedAt : undefined,
         ...(archiveRetentionDays ? { retentionDays: archiveRetentionDays, storageDays: 365 } : {}),
-        ...(archiveHiddenCount ? { hiddenCount: archiveHiddenCount } : {})
+        ...(archiveHiddenCount ? { hiddenCount: archiveHiddenCount } : {}),
+        ...(currentLive ? { live: currentLive } : {})
       }
     })
 
@@ -472,11 +476,46 @@ async function openDashboard(page, options = {}) {
           return
         }
 
+        // The browser closes the windows; their pages stay in the entry.
+        if (archiveEntries && name === 'CloseArchiveWindows') {
+          const closing = new Set(payload.windowIds || [])
+          const entry = currentArchive.find(item => item.id === payload.id)
+          for (const window of (entry && entry.windows) || []) {
+            if (closing.has(window.windowId)) window.closed = true
+          }
+          if (currentLive) currentLive.openWindowIds = currentLive.openWindowIds.filter(id => !closing.has(id))
+          returnArchive(payload)
+          return
+        }
+
+        if (archiveEntries && name === 'DeleteArchiveWindow') {
+          const entry = currentArchive.find(item => item.id === payload.id)
+          if (entry && entry.windows) {
+            entry.windows.splice(payload.windowIndex, 1)
+            entry.sites = entry.windows.flatMap(window => window.pages).map(({ title, url }) => ({ title, url }))
+          }
+          returnArchive(payload)
+          return
+        }
+
         if (archiveEntries && name === 'KeepArchiveEntry') {
           const entry = currentArchive.find(item => item.id === payload.id)
           if (currentTier === 'free' && currentEnforcesSessionLimit
             && currentSessions.length >= currentFreeSessionLimit) {
             emit('ArchiveKept', { id: payload.id, ok: false, error: 'session_limit_reached', limit: currentFreeSessionLimit })
+            return
+          }
+          // A kept window becomes a session and stays in its entry.
+          if (Number.isInteger(payload.windowIndex)) {
+            const window = entry && entry.windows && entry.windows[payload.windowIndex]
+            currentSessions.unshift({
+              uuid: `kept-${payload.id}-${payload.windowIndex}`, title: 'Saved at 2026-11-04 10:00',
+              timestamp: Date.now(), comment: '', tags: [],
+              sites: window ? window.pages.map(({ title, url }) => ({ title, url })) : []
+            })
+            returnBookmarks()
+            returnArchive(payload)
+            emit('ArchiveKept', { id: payload.id, windowIndex: payload.windowIndex, ok: true })
             return
           }
           currentArchive = currentArchive.filter(item => item.id !== payload.id)
@@ -551,7 +590,8 @@ async function openDashboard(page, options = {}) {
     archiveEntries: options.archiveEntries || null,
     archiveOlderEntries: options.archiveOlderEntries || null,
     archiveRetentionDays: options.archiveRetentionDays || 0,
-    archiveHiddenCount: options.archiveHiddenCount || 0
+    archiveHiddenCount: options.archiveHiddenCount || 0,
+    archiveLive: options.archiveLive || null
   })
 
   await page.route('**/favicon.ico', route => route.fulfill({ status: 204, body: '' }))
@@ -4278,6 +4318,92 @@ test('opens, keeps and deletes archived windows', async ({ page }) => {
   await page.getByTestId('filter-archive').click()
   await page.getByTestId('archive-entry-archive-burst').getByTestId('archive-delete').click()
   await expect(page.getByTestId('archive-empty')).toBeVisible()
+})
+
+// A period this browser is recording: two windows still open and one that
+// closed during it.
+const liveArchiveEntry = {
+  id: 'archive-live',
+  browser: 'safari',
+  startedAt: Math.floor(Date.now() / 1000) - 1200,
+  updatedAt: Math.floor(Date.now() / 1000) - 60,
+  ongoing: true,
+  windows: [
+    { windowId: '10', closed: false, pages: [{ title: 'Docs', url: 'https://docs.example/a', carried: true }] },
+    { windowId: '11', closed: true, pages: [{ title: 'Recipe', url: 'https://food.example/r', carried: false }] },
+    { windowId: '12', closed: false, pages: [{ title: 'Mail', url: 'https://mail.example/', carried: false }] }
+  ],
+  sites: [
+    { title: 'Docs', url: 'https://docs.example/a' },
+    { title: 'Recipe', url: 'https://food.example/r' },
+    { title: 'Mail', url: 'https://mail.example/' }
+  ]
+}
+
+test('closes open auto-saved windows instead of deleting them, and keeps or deletes one window', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: sessions,
+    nativeProtocolVersion: '2',
+    entitlementTier: 'plus',
+    archiveEntries: [liveArchiveEntry, archiveEntries[1]],
+    archiveLive: { id: 'archive-live', openWindowIds: ['10', '12'] }
+  })
+  await page.getByTestId('filter-archive').click()
+  const live = page.getByTestId('archive-entry-archive-live')
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3 · open', 'Window 2', 'Window 1 · open'])
+  // Open things are closed, not deleted; a closed window can be deleted.
+  await expect(live.getByTestId('archive-delete')).toHaveCount(0)
+  await expect(live.getByTestId('archive-close')).toHaveCount(1)
+  await expect(live.getByTestId('archive-close-window')).toHaveCount(2)
+  await expect(live.getByTestId('archive-delete-window')).toHaveCount(1)
+  await expect(live.getByTestId('archive-keep-window')).toHaveCount(3)
+
+  // Keeping a window saves it as a session and leaves it here.
+  await live.getByTestId('archive-keep-window').first().click()
+  await expect.poll(() => lastBridgeCommand(page, 'KeepArchiveEntry')).toMatchObject({
+    payload: { id: 'archive-live', windowIndex: 2, windowId: '12' }
+  })
+  await expect(page.getByTestId('archive-view')).toBeVisible()
+  await expect(live.getByTestId('archive-window')).toHaveCount(3)
+
+  await live.getByTestId('archive-close-window').first().click()
+  await expect.poll(() => lastBridgeCommand(page, 'CloseArchiveWindows')).toMatchObject({
+    payload: { id: 'archive-live', windowIds: ['12'] }
+  })
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3', 'Window 2', 'Window 1 · open'])
+
+  await live.getByTestId('archive-delete-window').first().click()
+  await expect.poll(() => lastBridgeCommand(page, 'DeleteArchiveWindow')).toMatchObject({
+    payload: { id: 'archive-live', windowIndex: 2, windowId: '12' }
+  })
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 2', 'Window 1 · open'])
+
+  // Closing the entry closes what is still open; then it can be deleted.
+  await live.getByTestId('archive-close').click()
+  await expect.poll(() => lastBridgeCommand(page, 'CloseArchiveWindows')).toMatchObject({
+    payload: { id: 'archive-live', windowIds: ['10'] }
+  })
+  await expect(live.getByTestId('archive-close')).toHaveCount(0)
+  await expect(live.getByTestId('archive-delete')).toHaveCount(1)
+  await expect(live.getByTestId('archive-delete-window')).toHaveCount(2)
+})
+
+test('a library in a browser that does not record the period neither closes nor deletes its open windows', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: sessions,
+    nativeProtocolVersion: '2',
+    entitlementTier: 'plus',
+    archiveEntries: [liveArchiveEntry]
+  })
+  await page.getByTestId('filter-archive').click()
+  const live = page.getByTestId('archive-entry-archive-live')
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3 · open', 'Window 2', 'Window 1 · open'])
+  await expect(live.getByTestId('archive-close')).toHaveCount(0)
+  await expect(live.getByTestId('archive-delete')).toHaveCount(0)
+  await expect(live.getByTestId('archive-close-window')).toHaveCount(0)
+  // Its next capture would bring a deleted window back.
+  await expect(live.getByTestId('archive-delete-window')).toHaveCount(0)
+  await expect(live.getByTestId('archive-keep-window')).toHaveCount(3)
 })
 
 test('leaves Empty Trash behind when moving from Trash to Auto-saved', async ({ page }) => {

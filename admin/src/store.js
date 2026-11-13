@@ -119,8 +119,14 @@ const store = new Vuex.Store({
             hiddenCount: 0,
             nextBeforeDay: null,
             // The search these entries answer; "" for the plain list.
-            query: ""
+            query: "",
+            // The period this browser is recording and its windows open now,
+            // when this browser auto-saves: what the library can close here.
+            live: null
         },
+        // The window last kept as a session, as `${entry id}:${window index}`,
+        // for a moment of feedback on its button.
+        archiveKeptWindow: "",
         editingSessionUuid: "",
         // Bumped to re-open the iOS banner after it was dismissed. The banner
         // carries the install QR code, and on a Mac that code is the only
@@ -382,6 +388,9 @@ const store = new Vuex.Store({
         setArchiveOpen(state, open) {
             state.archiveOpen = open === true && state.archive.available
         },
+        setArchiveKeptWindow(state, key) {
+            state.archiveKeptWindow = typeof key === "string" ? key : ""
+        },
         setArchiveEnabled(state, enabled) {
             state.archive = { ...state.archive, enabled: enabled === true }
         },
@@ -404,7 +413,15 @@ const store = new Vuex.Store({
                 // Counted on the first page only; later pages keep it.
                 hiddenCount: firstPage ? Number(data.hiddenCount) || 0 : state.archive.hiddenCount,
                 nextBeforeDay: typeof data.nextBeforeDay === "string" ? data.nextBeforeDay : null,
-                query: typeof data.query === "string" ? data.query : ""
+                query: typeof data.query === "string" ? data.query : "",
+                live: data.live && typeof data.live.id === "string"
+                    ? {
+                        id: data.live.id,
+                        openWindowIds: Array.isArray(data.live.openWindowIds)
+                            ? data.live.openWindowIds.filter(id => typeof id === "string")
+                            : []
+                    }
+                    : null
             }
             if (state.archiveOpenPending) {
                 state.archiveOpenPending = false

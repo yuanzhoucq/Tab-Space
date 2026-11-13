@@ -447,6 +447,12 @@ export default {
             this.$store.commit("setFreeSessionLimit", data.limit)
             this.$store.commit("setShowSubscriptionModal", {show: true, reason: "limitReached"})
           }
+          // A kept window stays in its entry, so the person stays too and
+          // its button says it worked.
+          if (data.ok && Number.isInteger(data.windowIndex)) {
+            this.$store.commit("setArchiveKeptWindow", `${data.id}:${data.windowIndex}`)
+            break
+          }
           // The entry has left the archive for the library, so the library is
           // where the person is taken: the new session is at the top of All.
           if (data.ok && this.$store.state.archiveOpen) {

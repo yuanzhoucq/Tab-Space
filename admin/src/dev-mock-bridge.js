@@ -156,7 +156,7 @@ function sampleArchive() {
   const page = (title, url, carried = false) => ({ title, url, carried })
   const period = (id, startedAgo, endedAgo, windows, ongoing = false) => ({
     id, browser: 'safari', startedAt: now - startedAgo, updatedAt: now - endedAgo, ongoing,
-    windows: windows.map(([closed, pages]) => ({ closed, pages })),
+    windows: windows.map(([closed, pages], index) => ({ windowId: `${id}-w${index}`, closed, pages })),
     sites: windows.flatMap(([, pages]) => pages).map(({ title, url }) => ({ title, url }))
   })
   return [
@@ -207,6 +207,8 @@ export function installMockBridge() {
   const query = new URLSearchParams(window.location.search)
   const marketing = query.get('mock') === 'marketing'
   let archive = sampleArchive()
+  // The period this browser is recording, with its windows open now.
+  const archiveLive = { id: 'mock-archive-now', openWindowIds: ['mock-archive-now-w0'] }
   // ?archive=free or ?archive=plus shows a limited plan with hidden history;
   // anything else answers as Pro, which sees everything the Mac keeps.
   const archiveRetentionDays = { free: 7, plus: 30 }[query.get('archive')] || 365
@@ -242,7 +244,8 @@ export function installMockBridge() {
       lastCapturedAt: archive.length > 0 ? archive[0].updatedAt : undefined,
       retentionDays: archiveRetentionDays,
       storageDays: 365,
-      ...(archiveHiddenCount ? { hiddenCount: archiveHiddenCount } : {})
+      ...(archiveHiddenCount ? { hiddenCount: archiveHiddenCount } : {}),
+      live: clone(archiveLive)
     }
   })
   const indexOf = uuid => sessions.findIndex(s => s.uuid === uuid)
@@ -429,8 +432,38 @@ export function installMockBridge() {
       archive = archive.filter(entry => !ids.has(entry.id))
       emitArchive(msg)
     },
+    CloseArchiveWindows(msg) {
+      const closing = new Set(msg.windowIds || [])
+      const entry = archive.find(item => item.id === msg.id)
+      for (const window of (entry && entry.windows) || []) {
+        if (closing.has(window.windowId)) window.closed = true
+      }
+      archiveLive.openWindowIds = archiveLive.openWindowIds.filter(id => !closing.has(id))
+      emitArchive(msg)
+    },
+    DeleteArchiveWindow(msg) {
+      const entry = archive.find(item => item.id === msg.id)
+      if (entry) {
+        entry.windows.splice(msg.windowIndex, 1)
+        entry.sites = entry.windows.flatMap(window => window.pages).map(({ title, url }) => ({ title, url }))
+        if (entry.windows.length === 0) archive = archive.filter(item => item !== entry)
+      }
+      emitArchive(msg)
+    },
     KeepArchiveEntry(msg) {
       const entry = archive.find(item => item.id === msg.id)
+      // A kept window becomes a session and stays in its entry.
+      if (Number.isInteger(msg.windowIndex)) {
+        const window = entry && entry.windows[msg.windowIndex]
+        sessions.unshift({
+          uuid: `mock-kept-${msg.id}-${msg.windowIndex}`, title: '', timestamp: Date.now(), comment: '', tags: [],
+          sites: window ? window.pages.map(({ title, url }) => ({ title, url })) : []
+        })
+        emitSessions()
+        emitArchive(msg)
+        emit('ArchiveKept', { id: msg.id, windowIndex: msg.windowIndex, ok: true })
+        return
+      }
       archive = archive.filter(item => item.id !== msg.id)
       if (entry) {
         sessions.unshift({

@@ -91,7 +91,13 @@
             </span>
             <span class="titles-spacer" aria-hidden="true"></span>
             <span class="titles-count">{{ countLabel(entry) }}</span>
-            <button type="button" class="btn del-btn" data-testid="archive-delete"
+            <!-- Open windows are closed, not deleted: what closes stays here. -->
+            <button v-if="closableWindows(entry).length > 0" type="button" class="btn close-btn"
+                    data-testid="archive-close" :aria-label="lang.archiveClose" :title="lang.archiveClose"
+                    @click.stop="closeEntry(entry)">
+              <v-icon name="x-square" class="btn-icon"></v-icon>
+            </button>
+            <button v-else-if="!entryOpen(entry)" type="button" class="btn del-btn" data-testid="archive-delete"
                     :aria-label="lang.archiveDelete" :title="lang.archiveDelete" @click.stop="remove(entry)">
               <v-icon name="trash-2" class="btn-icon"></v-icon>
             </button>
@@ -112,6 +118,21 @@
               <button type="button" class="btn restore-btn" data-testid="archive-open-window"
                       :aria-label="lang.archiveOpenWindow" :title="lang.archiveOpenWindow" @click.stop="openWindow(entry, row.window)">
                 <v-icon name="external-link" class="btn-icon" :stroke-width="2.4"></v-icon>
+              </button>
+              <button type="button" class="btn keep-btn" data-testid="archive-keep-window"
+                      :aria-label="lang.archiveKeepWindow" :title="lang.archiveKeepWindow"
+                      :disabled="pendingWindow === row.windowKey" @click.stop="keepWindow(entry, row)">
+                <v-icon :name="archiveKeptWindow === row.windowKey ? 'check' : 'bookmark'" class="btn-icon"></v-icon>
+              </button>
+              <button v-if="closable(entry, row.window)" type="button" class="btn close-btn"
+                      data-testid="archive-close-window" :aria-label="lang.archiveCloseWindow"
+                      :title="lang.archiveCloseWindow" @click.stop="closeWindows(entry, [row.window])">
+                <v-icon name="x-square" class="btn-icon"></v-icon>
+              </button>
+              <button v-else-if="windowDeletable(entry, row.window)" type="button" class="btn del-btn"
+                      data-testid="archive-delete-window" :aria-label="lang.archiveDeleteWindow"
+                      :title="lang.archiveDeleteWindow" @click.stop="removeWindow(entry, row)">
+                <v-icon name="trash-2" class="btn-icon"></v-icon>
               </button>
             </li>
             <li v-else :key="row.key">
@@ -150,7 +171,13 @@
                       :disabled="pendingId === entry.id" @click="keep(entry)">
                 <v-icon name="bookmark" class="btn-icon"></v-icon>
               </button>
-              <button type="button" class="btn del-btn" data-testid="archive-delete"
+              <!-- Open windows are closed, not deleted: what closes stays here. -->
+              <button v-if="closableWindows(entry).length > 0" type="button" class="btn close-btn"
+                      data-testid="archive-close" :aria-label="lang.archiveClose" :title="lang.archiveClose"
+                      @click="closeEntry(entry)">
+                <v-icon name="x-square" class="btn-icon"></v-icon>
+              </button>
+              <button v-else-if="!entryOpen(entry)" type="button" class="btn del-btn" data-testid="archive-delete"
                       :aria-label="lang.archiveDelete" :title="lang.archiveDelete" @click="remove(entry)">
                 <v-icon name="trash-2" class="btn-icon"></v-icon>
               </button>
@@ -165,6 +192,21 @@
               <button type="button" class="btn restore-btn" data-testid="archive-open-window"
                       :aria-label="lang.archiveOpenWindow" :title="lang.archiveOpenWindow" @click.stop="openWindow(entry, row.window)">
                 <v-icon name="external-link" class="btn-icon" :stroke-width="2.4"></v-icon>
+              </button>
+              <button type="button" class="btn keep-btn" data-testid="archive-keep-window"
+                      :aria-label="lang.archiveKeepWindow" :title="lang.archiveKeepWindow"
+                      :disabled="pendingWindow === row.windowKey" @click.stop="keepWindow(entry, row)">
+                <v-icon :name="archiveKeptWindow === row.windowKey ? 'check' : 'bookmark'" class="btn-icon"></v-icon>
+              </button>
+              <button v-if="closable(entry, row.window)" type="button" class="btn close-btn"
+                      data-testid="archive-close-window" :aria-label="lang.archiveCloseWindow"
+                      :title="lang.archiveCloseWindow" @click.stop="closeWindows(entry, [row.window])">
+                <v-icon name="x-square" class="btn-icon"></v-icon>
+              </button>
+              <button v-else-if="windowDeletable(entry, row.window)" type="button" class="btn del-btn"
+                      data-testid="archive-delete-window" :aria-label="lang.archiveDeleteWindow"
+                      :title="lang.archiveDeleteWindow" @click.stop="removeWindow(entry, row)">
+                <v-icon name="trash-2" class="btn-icon"></v-icon>
               </button>
             </li>
             <li v-else :key="row.key"
@@ -222,13 +264,15 @@ export default {
       collapsedVisibleLimit: 10,
       expanded: {},
       pendingId: "",
+      pendingWindow: "",
+      keptTimer: null,
       openPopover: "",
       fallbackIcon: WebPageIcon,
       now: Date.now()
     }
   },
   computed: {
-    ...mapState(["lang", "bridge", "archive", "tabSpaceSettings", "sessionViewMode"]),
+    ...mapState(["lang", "bridge", "archive", "archiveKeptWindow", "tabSpaceSettings", "sessionViewMode"]),
     ...mapGetters(["displayArchiveEntries", "archiveQuery"]),
     // A search shows each match's matching pages in full cards, as the
     // session list does.
@@ -267,7 +311,15 @@ export default {
     retentionText() {
       return this.lang.archiveRetention.replace("{days}", this.archive.retentionDays)
     }
-
+  },
+  watch: {
+    // The check on a kept window's button is a moment's feedback.
+    archiveKeptWindow(key) {
+      if (!key) return
+      if (key === this.pendingWindow) this.pendingWindow = ""
+      clearTimeout(this.keptTimer)
+      this.keptTimer = setTimeout(() => this.$store.commit("setArchiveKeptWindow", ""), 2000)
+    }
   },
   mounted() {
     this.refresh()
@@ -276,6 +328,7 @@ export default {
     document.addEventListener("click", this.onDocumentClick)
   },
   beforeDestroy() {
+    clearTimeout(this.keptTimer)
     document.removeEventListener("visibilitychange", this.onVisibilityChange)
     document.removeEventListener("keydown", this.onKeydown)
     document.removeEventListener("click", this.onDocumentClick)
@@ -338,6 +391,63 @@ export default {
     },
     remove(entry) {
       if (this.bridge) this.bridge.send(this.withQuery({ cmd: "DeleteArchiveEntries", ids: [entry.id] }))
+    },
+    // Whether this library's browser records the entry's period, so it can
+    // close the entry's windows.
+    isLive(entry) {
+      const live = this.archive.live
+      return Boolean(live && live.id === entry.id)
+    },
+    // Open now, as the recording browser says; elsewhere, open as of the
+    // last capture of a period still going on.
+    windowOpen(entry, window) {
+      if (this.isLive(entry) && window.windowId) return this.archive.live.openWindowIds.includes(window.windowId)
+      return Boolean(entry.ongoing) && !window.closed
+    },
+    entryOpen(entry) {
+      return this.windowsOf(entry).some(window => this.windowOpen(entry, window))
+    },
+    closable(entry, window) {
+      return this.isLive(entry) && Boolean(window.windowId) && this.windowOpen(entry, window)
+    },
+    closableWindows(entry) {
+      return this.windowsOf(entry).filter(window => this.closable(entry, window))
+    },
+    // A closed window of a period going on is deleted only where it is
+    // recorded; elsewhere the next capture would bring it back.
+    windowDeletable(entry, window) {
+      return !this.windowOpen(entry, window) && (!entry.ongoing || this.isLive(entry))
+    },
+    closeEntry(entry) {
+      this.closeWindows(entry, this.closableWindows(entry))
+    },
+    // The browser closes them and keeps their pages in the entry.
+    closeWindows(entry, windows) {
+      if (!this.bridge || windows.length === 0) return
+      this.bridge.send(this.withQuery({
+        cmd: "CloseArchiveWindows",
+        id: entry.id,
+        windowIds: windows.map(window => window.windowId)
+      }))
+    },
+    // A window is kept as a session of its own and stays in the entry.
+    keepWindow(entry, row) {
+      if (!this.bridge) return
+      const key = row.windowKey
+      this.pendingWindow = key
+      this.bridge.send(this.withQuery({
+        cmd: "KeepArchiveEntry",
+        id: entry.id,
+        title: "",
+        ...this.windowParams(row)
+      }))
+      setTimeout(() => { if (this.pendingWindow === key) this.pendingWindow = "" }, 3000)
+    },
+    removeWindow(entry, row) {
+      if (this.bridge) this.bridge.send(this.withQuery({ cmd: "DeleteArchiveWindow", id: entry.id, ...this.windowParams(row) }))
+    },
+    windowParams(row) {
+      return { windowIndex: row.index, ...(row.window.windowId ? { windowId: row.window.windowId } : {}) }
     },
     isCompact(entry) {
       return this.sessionViewMode === "compact" && !this.searching && !this.expanded[entry.id]
@@ -403,7 +513,13 @@ export default {
       const rows = []
       windows.map((window, index) => [window, index]).reverse().forEach(([window, index]) => {
         const label = this.lang.archiveWindowLabel.replace("{n}", index + 1)
-        rows.push({ key: `w${index}`, window, label: entry.ongoing && !window.closed ? `${label} · ${this.lang.archiveWindowOpen}` : label })
+        rows.push({
+          key: `w${index}`,
+          window,
+          index,
+          windowKey: `${entry.id}:${index}`,
+          label: this.windowOpen(entry, window) ? `${label} · ${this.lang.archiveWindowOpen}` : label
+        })
         window.pages.forEach((site, page) => rows.push({ key: `w${index}-${page}-${site.url}`, site }))
       })
       return rows
@@ -774,8 +890,13 @@ export default {
   stroke: #35abe5 !important;
 }
 
-.del-btn:hover {
+.del-btn:hover,
+.close-btn:hover {
   background-color: rgba(235, 82, 5, 0.1);
+}
+
+.close-btn:hover svg {
+  stroke: #eb5205 !important;
 }
 
 .del-btn:hover svg {
