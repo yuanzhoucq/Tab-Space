@@ -963,11 +963,15 @@ export default {
 .archive-window {
   display: flex;
   align-items: center;
-  gap: 6px;
   margin-top: 6px;
   font-size: 12px;
   font-weight: 600;
   color: #888;
+}
+
+/* Only the label stands apart; the buttons keep the card header's spacing. */
+.archive-window > span {
+  margin-right: 6px;
 }
 
 .archive-window:first-child {
