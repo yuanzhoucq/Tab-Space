@@ -4386,6 +4386,13 @@ test('closes open auto-saved windows instead of deleting them, and keeps or dele
   await expect(live.getByTestId('archive-delete-window')).toHaveCount(1)
   await expect(live.getByTestId('archive-keep-window')).toHaveCount(3)
 
+  // A page of an open window switches to its tab instead of opening again.
+  await live.getByRole('link', { name: 'Mail' }).click()
+  await expect.poll(() => lastBridgeCommand(page, 'OpenArchivePage')).toMatchObject({
+    payload: { url: 'https://mail.example/', windowId: '12' }
+  })
+  await expect.poll(() => page.context().pages().length).toBe(1)
+
   // Restoring the period here brings back only the window that closed.
   await live.getByTestId('archive-open').click()
   await expect.poll(() => lastBridgeCommand(page, 'RestoreSession')).toMatchObject({

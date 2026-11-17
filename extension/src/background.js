@@ -1114,6 +1114,17 @@
           method: "windows.restore",
           params: { windows: Array.isArray(msg.windows) ? msg.windows.filter(Array.isArray) : [] }
         }
+      // A page of a window still open: its tab comes forward instead of a
+      // second copy opening.
+      case "OpenArchivePage":
+        return {
+          kind: "browser",
+          method: "tabs.focusPage",
+          params: {
+            url: typeof msg.url === "string" ? msg.url : "",
+            windowId: /^\d+$/.test(String(msg.windowId)) ? Number(msg.windowId) : null
+          }
+        }
       case "CheckDevBridge":
         return { kind: "local", method: "dev.bridge", params: {}, result: {} }
       default:
@@ -2101,6 +2112,19 @@
       return { restoredCount }
     }
 
+    // The tab showing `url`, preferably in window `windowId`, is brought
+    // forward; with none, the page opens in a new tab as a link would.
+    async function focusPage(params) {
+      const url = params && params.url
+      const tabs = url ? ((await browserApi.queryTabs({})) || []).filter(tab =>
+        tab && Number.isInteger(tab.id) && tab.url === url) : []
+      const tab = tabs.find(item => item.windowId === params.windowId) || tabs[0]
+      if (tab) return activateSwitcherTab(tab.id, tab.windowId)
+      if (!isSavableUrl(url)) throw new BridgeError("invalid_url", "The requested page is invalid.")
+      await browserApi.createTab({ url, active: true })
+      return { activated: false }
+    }
+
     // Where the dashboard ended up, when the browser says: Save & Close uses it
     // to decide whether the saving window still needs a tab of its own.
     function withWindow(result, windowId) {
@@ -2182,6 +2206,8 @@
         result = await openDashboard()
       } else if (operation.method === "windows.restore") {
         result = await restoreWindows(operation.params.windows)
+      } else if (operation.method === "tabs.focusPage") {
+        result = await focusPage(operation.params)
       } else {
         result = await restoreSessions(operation.params.sessions)
       }

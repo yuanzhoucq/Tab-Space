@@ -480,6 +480,9 @@ export function installMockBridge() {
     },
     RestoreArchiveWindows(msg) {
       console.log('[mock bridge] RestoreArchiveWindows', msg.windows.length)
+    },
+    OpenArchivePage(msg) {
+      console.log('[mock bridge] OpenArchivePage', msg.windowId, msg.url)
     }
   }
 

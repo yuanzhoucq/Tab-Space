@@ -147,7 +147,7 @@
                      referrerpolicy="no-referrer" alt @error="useFallbackIcon">
               </div>
               <span class="site-title">
-                <a class="link" :href="row.site.url" target="_blank" rel="noopener">{{ row.site.title || row.site.url }}</a>
+                <a class="link" :href="row.site.url" target="_blank" rel="noopener" @click="openPage($event, row)">{{ row.site.title || row.site.url }}</a>
               </span>
             </li>
             </template>
@@ -230,7 +230,7 @@
                      referrerpolicy="no-referrer" alt @error="useFallbackIcon">
               </div>
               <span v-if="!isCompact(entry)" class="site-title">
-                <a class="link" :href="row.site.url" target="_blank" rel="noopener"><span
+                <a class="link" :href="row.site.url" target="_blank" rel="noopener" @click="openPage($event, row)"><span
                     v-for="(part, index) in highlightParts(row.site.title || row.site.url)" :key="index"
                     :class="{'highlight': part.match}">{{ part.text }}</span></a>
               </span>
@@ -557,7 +557,8 @@ export default {
             label: this.windowOpen(entry, window) ? `${label} · ${this.lang.archiveWindowOpen}` : label
           })
         }
-        const pages = window.pages.map((site, page) => ({ key: `w${index}-${page}-${site.url}`, site }))
+        const liveWindowId = this.closable(entry, window) ? window.windowId : null
+        const pages = window.pages.map((site, page) => ({ key: `w${index}-${page}-${site.url}`, site, liveWindowId }))
         const continued = pages.filter(row => row.site.continued)
         rows.push(...pages.filter(row => !row.site.continued))
         if (continued.length === 0) return
@@ -571,6 +572,14 @@ export default {
         if (this.unfolded[foldKey]) rows.push(...continued.map(row => ({ ...row, continued: true })))
       })
       return rows
+    },
+    // A page of a window this browser still has open switches to its tab
+    // rather than opening it again; modified clicks stay plain links.
+    openPage(event, row) {
+      if (!this.bridge || !row.liveWindowId) return
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+      event.preventDefault()
+      this.bridge.send({ cmd: "OpenArchivePage", url: row.site.url, windowId: row.liveWindowId })
     },
     openWindow(entry, window) {
       if (!this.bridge) return

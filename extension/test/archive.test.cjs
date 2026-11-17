@@ -468,6 +468,38 @@ test('the library restores a period from several windows as several windows', as
   ])
 })
 
+test('a page of a window still open switches to its tab, else opens anew', async () => {
+  assert.deepEqual(background.dashboardCommandToOperation({ cmd: 'OpenArchivePage', url: 'https://a.test/', windowId: '7' }),
+    { kind: 'browser', method: 'tabs.focusPage', params: { url: 'https://a.test/', windowId: 7 } })
+  assert.equal(background.dashboardCommandToOperation({ cmd: 'OpenArchivePage', url: 'https://a.test/', windowId: '7@123' }).params.windowId, null)
+
+  const calls = []
+  const controller = background.createController({
+    browserApi: {
+      async queryTabs() {
+        return [
+          { id: 1, windowId: 3, url: 'https://a.test/' },
+          { id: 2, windowId: 7, url: 'https://a.test/' },
+          { id: 3, windowId: 7, url: 'https://b.test/' }
+        ]
+      },
+      async updateWindow(id, properties) { calls.push(['window', id, properties]) },
+      async updateTab(id, properties) { calls.push(['tab', id, properties]) },
+      async createTab(properties) { calls.push(['create', properties]) }
+    },
+    client: { async request() { return {} } }
+  })
+  let answer = await controller.handleDashboard({ cmd: 'OpenArchivePage', url: 'https://a.test/', windowId: '7' })
+  assert.deepEqual(answer.messages, [])
+  assert.deepEqual(answer.result, { activated: true })
+  assert.deepEqual(calls, [['window', 7, { state: 'normal', focused: true }], ['tab', 2, { active: true }]])
+
+  calls.length = 0
+  answer = await controller.handleDashboard({ cmd: 'OpenArchivePage', url: 'https://c.test/', windowId: '7' })
+  assert.deepEqual(answer.result, { activated: false })
+  assert.deepEqual(calls, [['create', { url: 'https://c.test/', active: true }]])
+})
+
 test('a browser that refuses a list of addresses gets the window filled tab by tab', async () => {
   const calls = []
   const controller = background.createController({
