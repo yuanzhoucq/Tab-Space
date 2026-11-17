@@ -273,6 +273,26 @@
     return { restoredCount: opened }
   }
 
+  // An auto-saved period from several windows: each list of addresses opens
+  // as a window of its own, in order, so the last one ends up in front.
+  async function restoreWindows(api, windows) {
+    let opened = 0
+    for (const list of windows || []) {
+      const urls = (Array.isArray(list) ? list : []).filter(url => typeof url === "string" && url.length > 0)
+      if (urls.length === 0) continue
+      try {
+        await call(api.windows, "create", { url: urls, focused: true })
+      } catch (_) {
+        const created = await call(api.windows, "create", { url: urls[0], focused: true })
+        for (const url of urls.slice(1)) {
+          await call(api.tabs, "create", { windowId: created && created.id, url, active: false })
+        }
+      }
+      opened += urls.length
+    }
+    return { restoredCount: opened }
+  }
+
   async function topDomain(url) {
     const response = await root.TabSpaceSafariNative.send({ op: "url.topDomain", url })
     return response && response.domain
@@ -453,6 +473,7 @@
       }
       case "openSpace": return controller.openDashboard(chosen.view ? { view: chosen.view } : undefined)
       case "restore": return restoreUrls(api, chosen.urls)
+      case "restoreWindows": return restoreWindows(api, chosen.windows)
       case "deleteSession": {
         const session = sessionByUuid(sessions, chosen.sessionUuid)
         if (!session) throw Object.assign(new Error("The selected session no longer exists."), { code: "session_not_found" })
@@ -701,6 +722,7 @@
     requestWithFallback,
     resetTransportState,
     restoreUrls,
+    restoreWindows,
     recordMenu,
     readSettings,
     show,

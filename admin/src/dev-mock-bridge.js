@@ -477,6 +477,9 @@ export function installMockBridge() {
     },
     RestoreSession(msg) {
       console.log('[mock bridge] RestoreSession', msg.bookmarks.map(b => b.uuid))
+    },
+    RestoreArchiveWindows(msg) {
+      console.log('[mock bridge] RestoreArchiveWindows', msg.windows.length)
     }
   }
 

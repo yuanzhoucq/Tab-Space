@@ -4257,12 +4257,19 @@ const archiveEntries = [
           { title: 'Hotel B', url: 'https://hotels.example/b', carried: false }
         ]
       },
-      { closed: false, pages: [{ title: 'Map', url: 'https://maps.example/tokyo', carried: false }] }
+      {
+        closed: false,
+        pages: [
+          { title: 'Map', url: 'https://maps.example/tokyo', carried: false },
+          { title: 'Mail', url: 'https://mail.example/', carried: true, continued: true }
+        ]
+      }
     ],
     sites: [
       { title: 'Hotel A', url: 'https://hotels.example/a' },
       { title: 'Hotel B', url: 'https://hotels.example/b' },
-      { title: 'Map', url: 'https://maps.example/tokyo' }
+      { title: 'Map', url: 'https://maps.example/tokyo' },
+      { title: 'Mail', url: 'https://mail.example/' }
     ]
   }
 ]
@@ -4293,6 +4300,9 @@ test('opens, keeps and deletes archived windows', async ({ page }) => {
   await expect(page.getByTestId('archive-retention')).toHaveCount(0)
 
   const windowEntry = page.getByTestId('archive-entry-archive-window')
+  // Each title carries its day; there are no day headings.
+  await expect(windowEntry.locator('.archive-entry-title')).toHaveText(/^Today \d\d:\d\d$/)
+  await expect(page.locator('.archive-day-title')).toHaveCount(0)
   await expect(windowEntry.getByTestId('archive-chip')).toHaveText('In progress')
   await expect(windowEntry.getByTestId('archive-window')).toHaveCount(0)
 
@@ -4300,9 +4310,27 @@ test('opens, keeps and deletes archived windows', async ({ page }) => {
   const tripEntry = page.getByTestId('archive-entry-archive-burst')
   await expect(tripEntry.getByTestId('archive-chip')).toHaveText('2 windows')
   await expect(tripEntry.getByTestId('archive-window')).toHaveText(['Window 2', 'Window 1'])
+  await expect(tripEntry.locator('.archive-entry-title')).toHaveText(/^\S.* \d\d:\d\d–\d\d:\d\d$/)
   await tripEntry.getByTestId('archive-open-window').last().click()
   await expect.poll(() => lastBridgeCommand(page, 'RestoreSession')).toMatchObject({
     payload: { bookmarks: [{ sites: archiveEntries[1].sites.slice(0, 2) }] }
+  })
+
+  // A page the next period still had open folds into one line of its window.
+  await expect(tripEntry.getByText('Mail')).toHaveCount(0)
+  await expect(tripEntry.getByTestId('archive-fold')).toHaveText('+1 still open afterwards')
+  await tripEntry.getByTestId('archive-fold').click()
+  await expect(tripEntry.getByText('Mail')).toBeVisible()
+
+  // Restoring the whole period brings back each window as a window.
+  await tripEntry.getByTestId('archive-open').click()
+  await expect.poll(() => lastBridgeCommand(page, 'RestoreArchiveWindows')).toMatchObject({
+    payload: {
+      windows: [
+        archiveEntries[1].sites.slice(0, 2),
+        archiveEntries[1].sites.slice(2)
+      ]
+    }
   })
 
   await windowEntry.getByTestId('archive-open').click()
@@ -4357,6 +4385,12 @@ test('closes open auto-saved windows instead of deleting them, and keeps or dele
   await expect(live.getByTestId('archive-close-window')).toHaveCount(2)
   await expect(live.getByTestId('archive-delete-window')).toHaveCount(1)
   await expect(live.getByTestId('archive-keep-window')).toHaveCount(3)
+
+  // Restoring the period here brings back only the window that closed.
+  await live.getByTestId('archive-open').click()
+  await expect.poll(() => lastBridgeCommand(page, 'RestoreSession')).toMatchObject({
+    payload: { bookmarks: [{ sites: [liveArchiveEntry.sites[1]] }] }
+  })
 
   // Keeping a window saves it as a session and leaves it here.
   await live.getByTestId('archive-keep-window').first().click()

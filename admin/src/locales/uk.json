@@ -173,6 +173,7 @@
   "archiveWindowCount": "Вікон: {count}",
   "archiveWindowLabel": "Вікно {n}",
   "archiveWindowOpen": "відкрито",
+  "archiveContinued": "+{count} залишилися відкритими пізніше",
   "archiveOpenWindow": "Відкрити це вікно",
   "archiveOpenAll": "Відкрити всі",
   "archiveKeep": "Зберегти як сесію",

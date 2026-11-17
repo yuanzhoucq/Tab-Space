@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} vinduer",
   "archiveWindowLabel": "Vindue {n}",
   "archiveWindowOpen": "åben",
+  "archiveContinued": "+{count} stadig åbne bagefter",
   "archiveOpenWindow": "Åbn dette vindue",
   "archiveOpenAll": "Åbn alle",
   "archiveKeep": "Behold som session",

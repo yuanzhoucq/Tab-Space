@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} pencere",
   "archiveWindowLabel": "Pencere {n}",
   "archiveWindowOpen": "açık",
+  "archiveContinued": "+{count} sonrasında hâlâ açık",
   "archiveOpenWindow": "Bu pencereyi aç",
   "archiveOpenAll": "Tümünü Aç",
   "archiveKeep": "Oturum Olarak Kaydet",

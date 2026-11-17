@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} vensters",
   "archiveWindowLabel": "Venster {n}",
   "archiveWindowOpen": "geopend",
+  "archiveContinued": "+{count} daarna nog geopend",
   "archiveOpenWindow": "Dit venster openen",
   "archiveOpenAll": "Open alles",
   "archiveKeep": "Bewaar als sessie",

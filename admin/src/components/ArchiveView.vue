@@ -76,13 +76,12 @@
       {{ lang.archiveNothingYet }}
     </div>
 
-    <section v-for="group in groups" :key="group.day" class="archive-day">
-      <h3 class="archive-day-title">{{ group.label }}</h3>
-
-      <!-- Titles only, like the session list in that view: one card a day, one
+    <!-- Each title carries its own day, so the list needs no day headings. -->
+    <section v-if="displayArchiveEntries.length > 0" class="archive-list">
+      <!-- Titles only, like the session list in that view: one card, one
            row an entry, and a click on the row shows its pages. -->
       <div v-if="titlesOnlyView" class="titles-card">
-        <div v-for="entry in group.entries" :key="entry.id" class="titles-row"
+        <div v-for="entry in displayArchiveEntries" :key="entry.id" class="titles-row"
              :data-testid="`archive-entry-${entry.id}`">
           <div class="titles-summary" @click="toggle(entry)">
             <span class="titles-title">{{ periodLabel(entry) }}</span>
@@ -107,7 +106,8 @@
               <v-icon name="bookmark" class="btn-icon"></v-icon>
             </button>
             <button type="button" class="btn restore-btn" data-testid="archive-open"
-                    :aria-label="lang.archiveOpenAll" :title="lang.archiveOpenAll" @click.stop="openAll(entry)">
+                    :aria-label="lang.archiveOpenAll" :title="lang.archiveOpenAll"
+                    :disabled="restorableWindows(entry).length === 0" @click.stop="openAll(entry)">
               <v-icon name="external-link" class="btn-icon" :stroke-width="2.4"></v-icon>
             </button>
           </div>
@@ -135,7 +135,12 @@
                 <v-icon name="trash-2" class="btn-icon"></v-icon>
               </button>
             </li>
-            <li v-else :key="row.key">
+            <li v-else-if="row.fold" :key="row.key" class="archive-fold" data-testid="archive-fold"
+                @click.stop="toggleFold(row.foldKey)">
+              <v-icon :name="unfolded[row.foldKey] ? 'chevron-down' : 'chevron-right'" class="archive-fold-icon"></v-icon>
+              <span>{{ row.label }}</span>
+            </li>
+            <li v-else :key="row.key" :class="{'continued-site': row.continued}">
               <div class="fav">
                 <img class="fav-img" :src="favicon(row.site.url) || fallbackIcon" loading="lazy" decoding="async"
                      referrerpolicy="no-referrer" alt @error="useFallbackIcon">
@@ -153,7 +158,7 @@
            one library. -->
       <template v-else>
         <article
-            v-for="entry in group.entries"
+            v-for="entry in displayArchiveEntries"
             :key="entry.id"
             class="archive-entry"
             :data-testid="`archive-entry-${entry.id}`"
@@ -163,7 +168,8 @@
             <span class="archive-entry-title">{{ periodLabel(entry) }}</span>
             <div class="archive-entry-actions">
               <button type="button" class="btn restore-btn" data-testid="archive-open"
-                      :aria-label="lang.archiveOpenAll" :title="lang.archiveOpenAll" @click="openAll(entry)">
+                      :aria-label="lang.archiveOpenAll" :title="lang.archiveOpenAll"
+                      :disabled="restorableWindows(entry).length === 0" @click="openAll(entry)">
                 <v-icon name="external-link" class="btn-icon" :stroke-width="2.4"></v-icon>
               </button>
               <button type="button" class="btn keep-btn" data-testid="archive-keep"
@@ -209,8 +215,13 @@
                 <v-icon name="trash-2" class="btn-icon"></v-icon>
               </button>
             </li>
+            <li v-else-if="row.fold" :key="row.key" class="archive-fold" data-testid="archive-fold"
+                @click.stop="toggleFold(row.foldKey)">
+              <v-icon :name="unfolded[row.foldKey] ? 'chevron-down' : 'chevron-right'" class="archive-fold-icon"></v-icon>
+              <span>{{ row.label }}</span>
+            </li>
             <li v-else :key="row.key"
-                :class="{'collapsed-site': isCompact(entry)}" :title="isCompact(entry) ? (row.site.title || row.site.url) : null">
+                :class="{'collapsed-site': isCompact(entry), 'continued-site': row.continued}" :title="isCompact(entry) ? (row.site.title || row.site.url) : null">
               <div :class="['fav', {'collapsed-fav': isCompact(entry)}]">
                 <img :class="['fav-img', {'collapsed-fav-img': isCompact(entry)}]"
                      :src="favicon(row.site.url) || fallbackIcon" loading="lazy" decoding="async"
@@ -263,6 +274,7 @@ export default {
     return {
       collapsedVisibleLimit: 10,
       expanded: {},
+      unfolded: {},
       pendingId: "",
       pendingWindow: "",
       keptTimer: null,
@@ -284,20 +296,6 @@ export default {
     },
     locale() {
       return this.tabSpaceSettings[Constants.preferredLanguageKey] || undefined
-    },
-    groups() {
-      const groups = []
-      for (const entry of this.displayArchiveEntries) {
-        const date = new Date(entry.updatedAt * 1000)
-        const day = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-        let group = groups[groups.length - 1]
-        if (!group || group.day !== day) {
-          group = { day, label: this.dayLabel(date), entries: [] }
-          groups.push(group)
-        }
-        group.entries.push(entry)
-      }
-      return groups
     },
     lastSavedText() {
       return this.lang.archiveLastCaptured.replace("{time}", this.relativeTime(this.archive.lastCapturedAt))
@@ -374,12 +372,24 @@ export default {
       this.$store.commit("setTabSpaceSetting", { key: "auto-archive-enabled", value })
       this.$store.commit("setArchiveEnabled", event.value)
     },
+    // A period from several windows comes back as several windows; one
+    // window opens in this one, like a session. Windows this browser still
+    // has open are left out, so restoring never duplicates them.
     openAll(entry) {
       if (!this.bridge) return
-      this.bridge.send({
-        cmd: "RestoreSession",
-        bookmarks: [{ title: this.entryTitle(entry), sites: entry.sites, tags: [], timestamp: entry.updatedAt }]
-      })
+      const windows = this.restorableWindows(entry)
+      if (windows.length > 1) {
+        this.bridge.send({
+          cmd: "RestoreArchiveWindows",
+          windows: windows.map(window => window.pages.map(page => ({ title: page.title, url: page.url })))
+        })
+      } else if (windows.length === 1) {
+        this.openWindow(entry, windows[0])
+      }
+    },
+    restorableWindows(entry) {
+      const windows = this.windowsOf(entry).filter(window => window.pages.length > 0)
+      return this.isLive(entry) ? windows.filter(window => !this.windowOpen(entry, window)) : windows
     },
     keep(entry) {
       if (!this.bridge) return
@@ -455,6 +465,9 @@ export default {
     toggle(entry) {
       this.$set(this.expanded, entry.id, !this.expanded[entry.id])
     },
+    toggleFold(key) {
+      this.$set(this.unfolded, key, !this.unfolded[key])
+    },
     countLabel(entry) {
       const count = entry.sites.length
       return `${count} ${count === 1 ? (this.lang.tab || "tab") : (this.lang.tabs || "tabs")}`
@@ -466,7 +479,14 @@ export default {
     },
     visibleSites(entry) {
       if (this.searching) return matchingSiteEntries(entry, this.archiveQuery).map(match => match.site)
-      return this.isCompact(entry) ? entry.sites.slice(0, this.collapsedVisibleLimit) : entry.sites
+      if (!this.isCompact(entry)) return entry.sites
+      // The strip leads with what this period alone has.
+      const continued = new Set(this.windowsOf(entry).flatMap(window =>
+        window.pages.filter(page => page.continued).map(page => page.url)))
+      const ordered = continued.size === 0
+        ? entry.sites
+        : [...entry.sites.filter(site => !continued.has(site.url)), ...entry.sites.filter(site => continued.has(site.url))]
+      return ordered.slice(0, this.collapsedVisibleLimit)
     },
     favicon(url) {
       return faviconUrl(url)
@@ -478,14 +498,16 @@ export default {
     entryTitle(entry) {
       return `${this.lang.saveAt} ${new Date(entry.updatedAt * 1000).Format('yyyy-MM-dd hh:mm')}`
     },
-    // "14:02–16:30" under its day; the start is dated as well when the
-    // period began on an earlier day.
+    // "Yesterday 14:02–16:30"; the end is dated as well when the period
+    // ran past midnight, and a period going on shows only its start.
     periodLabel(entry) {
       const end = new Date(entry.updatedAt * 1000)
       const start = new Date((entry.startedAt || entry.updatedAt) * 1000)
-      const sameDay = start.toDateString() === end.toDateString()
-      const from = sameDay ? start.Format('hh:mm') : start.Format('MM-dd hh:mm')
-      return entry.ongoing ? from : `${from}–${end.Format('hh:mm')}`
+      const from = `${this.dayLabel(start)} ${start.Format('hh:mm')}`
+      if (entry.ongoing) return from
+      return start.toDateString() === end.toDateString()
+        ? `${from}–${end.Format('hh:mm')}`
+        : `${from} – ${this.dayLabel(end)} ${end.Format('hh:mm')}`
     },
     windowsOf(entry) {
       return Array.isArray(entry.windows) && entry.windows.length > 0
@@ -505,22 +527,41 @@ export default {
     // first; each keeps the number it had in the order the windows appeared.
     // While the period goes on, the windows still open say so; an ended period
     // is a record and marks none, so nothing in it goes stale.
+    //
+    // Pages the next period still had open (`continued`, from the app) fold
+    // into one line at the end of their window: each page is shown in full
+    // where it last appears, so the newest period reads as the state now and
+    // an older one as what was let go then.
     siteRows(entry, sites) {
       const windows = this.windowsOf(entry)
-      if (windows.length < 2 || this.searching || this.isCompact(entry)) {
+      if (this.searching || this.isCompact(entry)) {
         return sites.map((site, index) => ({ key: `s${index}-${site.url}`, site }))
       }
+      const several = windows.length > 1
       const rows = []
       windows.map((window, index) => [window, index]).reverse().forEach(([window, index]) => {
-        const label = this.lang.archiveWindowLabel.replace("{n}", index + 1)
+        if (several) {
+          const label = this.lang.archiveWindowLabel.replace("{n}", index + 1)
+          rows.push({
+            key: `w${index}`,
+            window,
+            index,
+            windowKey: `${entry.id}:${index}`,
+            label: this.windowOpen(entry, window) ? `${label} · ${this.lang.archiveWindowOpen}` : label
+          })
+        }
+        const pages = window.pages.map((site, page) => ({ key: `w${index}-${page}-${site.url}`, site }))
+        const continued = pages.filter(row => row.site.continued)
+        rows.push(...pages.filter(row => !row.site.continued))
+        if (continued.length === 0) return
+        const foldKey = `${entry.id}:${index}`
         rows.push({
-          key: `w${index}`,
-          window,
-          index,
-          windowKey: `${entry.id}:${index}`,
-          label: this.windowOpen(entry, window) ? `${label} · ${this.lang.archiveWindowOpen}` : label
+          key: `f${index}`,
+          fold: true,
+          foldKey,
+          label: this.lang.archiveContinued.replace("{count}", continued.length)
         })
-        window.pages.forEach((site, page) => rows.push({ key: `w${index}-${page}-${site.url}`, site }))
+        if (this.unfolded[foldKey]) rows.push(...continued.map(row => ({ ...row, continued: true })))
       })
       return rows
     },
@@ -734,11 +775,27 @@ export default {
   font-size: 14px;
 }
 
-.archive-day-title {
-  margin: 8px 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary, #666);
+.archive-fold {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0;
+  font-size: 12px;
+  color: #888;
+  cursor: pointer;
+}
+
+.archive-fold:hover {
+  color: var(--text-primary, #333);
+}
+
+.archive-fold-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.continued-site:not(.collapsed-site) {
+  opacity: 0.75;
 }
 
 /* The card, header, buttons and page rows follow SessionCard. */

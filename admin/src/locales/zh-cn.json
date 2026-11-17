@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} 个窗口",
   "archiveWindowLabel": "窗口 {n}",
   "archiveWindowOpen": "当前打开",
+  "archiveContinued": "+{count} 页之后仍开着",
   "archiveOpenWindow": "打开这个窗口",
   "archiveOpenAll": "全部打开",
   "archiveKeep": "存为会话",

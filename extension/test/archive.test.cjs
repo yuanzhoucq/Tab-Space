@@ -435,3 +435,54 @@ test('the library closes a period\'s windows here and gets the list with what is
   assert.deepEqual(titles(last(h)), [['a']])
   assert.equal(requests[requests.length - 1][0], 'archive.deleteWindow')
 })
+
+test('the library restores a period from several windows as several windows', async () => {
+  assert.deepEqual(background.dashboardCommandToOperation({ cmd: 'RestoreArchiveWindows', windows: [[{ url: 'https://a.test' }], 'x'] }),
+    { kind: 'browser', method: 'windows.restore', params: { windows: [[{ url: 'https://a.test' }]] } })
+
+  const calls = []
+  let nextWindow = 100
+  const controller = background.createController({
+    browserApi: {
+      async createWindow(properties) {
+        calls.push(['window', properties])
+        return { id: nextWindow++ }
+      }
+    },
+    client: { async request() { return {} } }
+  })
+  const answer = await controller.handleDashboard({
+    cmd: 'RestoreArchiveWindows',
+    windows: [
+      [{ title: 'A', url: 'https://a.test/' }, { title: 'Settings', url: 'about:preferences' }, { title: 'B', url: 'https://b.test/' }],
+      [],
+      [{ title: 'C', url: 'https://c.test/' }]
+    ]
+  })
+  assert.deepEqual(answer.messages, [])
+  assert.deepEqual(answer.result, { restoredCount: 3 })
+  assert.deepEqual(calls, [
+    ['window', { url: ['https://a.test/', 'https://b.test/'], focused: true }],
+    ['window', { url: ['https://c.test/'], focused: true }]
+  ])
+})
+
+test('a browser that refuses a list of addresses gets the window filled tab by tab', async () => {
+  const calls = []
+  const controller = background.createController({
+    browserApi: {
+      async createWindow(properties) {
+        if (Array.isArray(properties.url)) throw new Error('url must be a string')
+        calls.push(['window', properties])
+        return { id: 7 }
+      },
+      async createTab(properties) { calls.push(['tab', properties]) }
+    },
+    client: { async request() { return {} } }
+  })
+  await controller.restoreWindows([[{ url: 'https://a.test/' }, { url: 'https://b.test/' }]])
+  assert.deepEqual(calls, [
+    ['window', { url: 'https://a.test/', focused: true }],
+    ['tab', { windowId: 7, url: 'https://b.test/', active: false }]
+  ])
+})

@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} نوافذ",
   "archiveWindowLabel": "النافذة {n}",
   "archiveWindowOpen": "مفتوحة",
+  "archiveContinued": "+{count} بقيت مفتوحة بعد ذلك",
   "archiveOpenWindow": "فتح هذه النافذة",
   "archiveOpenAll": "فتح الكل",
   "archiveKeep": "حفظ كجلسة",

@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} ventanas",
   "archiveWindowLabel": "Ventana {n}",
   "archiveWindowOpen": "abierta",
+  "archiveContinued": "+{count} siguen abiertas después",
   "archiveOpenWindow": "Abrir esta ventana",
   "archiveOpenAll": "Abrir todo",
   "archiveKeep": "Guardar como sesión",

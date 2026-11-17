@@ -173,6 +173,7 @@
   "archiveWindowCount": "{count} 個のウインドウ",
   "archiveWindowLabel": "ウインドウ {n}",
   "archiveWindowOpen": "開いている",
+  "archiveContinued": "+{count} 件はその後も開いたまま",
   "archiveOpenWindow": "このウインドウを開く",
   "archiveOpenAll": "すべて開く",
   "archiveKeep": "セッションとして保存",

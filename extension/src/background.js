@@ -787,6 +787,20 @@
     return capabilities
   }
 
+  // A new window with these pages in order. A browser that refuses a list of
+  // addresses opens the window with the first and adds the rest to it.
+  async function openWindowWithUrls(api, urls) {
+    try {
+      return await api.createWindow({ url: urls, focused: true })
+    } catch (_) {
+      const created = await api.createWindow({ url: urls[0], focused: true })
+      for (const url of urls.slice(1)) {
+        await api.createTab({ windowId: created && created.id, url, active: false })
+      }
+      return created
+    }
+  }
+
   function parseBookmarks(bookmarks) {
     if (typeof bookmarks !== "string") return bookmarks || []
     try {
@@ -984,6 +998,13 @@
         return { kind: "native", method: "subscription.restore", params: {} }
       case "RestoreSession":
         return { kind: "browser", method: "tabs.restore", params: { sessions: parseBookmarks(msg.bookmarks) } }
+      // An auto-saved period from several windows, each back as a window.
+      case "RestoreArchiveWindows":
+        return {
+          kind: "browser",
+          method: "windows.restore",
+          params: { windows: Array.isArray(msg.windows) ? msg.windows.filter(Array.isArray) : [] }
+        }
       case "CheckDevBridge":
         return { kind: "local", method: "dev.bridge", params: {}, result: {} }
       default:
@@ -1215,6 +1236,7 @@
       createTab(properties) { return call(extensionApi.tabs, "create", properties) },
       updateTab(id, properties) { return call(extensionApi.tabs, "update", id, properties) },
       updateWindow(id, properties) { return call(extensionApi.windows, "update", id, properties) },
+      createWindow(properties) { return call(extensionApi.windows, "create", properties) },
       removeTabs(ids) { return call(extensionApi.tabs, "remove", ids) },
       sendTabMessage(id, message) { return call(extensionApi.tabs, "sendMessage", id, message) },
       getStorage(keys) { return call(extensionApi.storage.local, "get", keys) },
@@ -1953,6 +1975,21 @@
       return { restoredCount }
     }
 
+    // One browser window for each list of pages, in order, so the last one
+    // ends up in front.
+    async function restoreWindows(windows) {
+      let restoredCount = 0
+      for (const sites of windows || []) {
+        const urls = (Array.isArray(sites) ? sites : [])
+          .map(site => site && site.url)
+          .filter(url => isSavableUrl(url))
+        if (urls.length === 0) continue
+        await openWindowWithUrls(browserApi, urls)
+        restoredCount += urls.length
+      }
+      return { restoredCount }
+    }
+
     // Where the dashboard ended up, when the browser says: Save & Close uses it
     // to decide whether the saving window still needs a tab of its own.
     function withWindow(result, windowId) {
@@ -2029,6 +2066,8 @@
         result = await closeArchiveWindows(operation.params)
       } else if (operation.method === "dashboard.open") {
         result = await openDashboard()
+      } else if (operation.method === "windows.restore") {
+        result = await restoreWindows(operation.params.windows)
       } else {
         result = await restoreSessions(operation.params.sessions)
       }
@@ -2069,6 +2108,7 @@
       saveTabIds,
       saveCurrentTab,
       restoreSessions,
+      restoreWindows,
       openDashboard,
       handleDashboard,
       activateSwitcherTab,

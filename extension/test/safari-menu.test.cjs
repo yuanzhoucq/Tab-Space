@@ -847,3 +847,18 @@ test("a helper that does not know a setting yet reads it as unset; the other set
   assert.equal(settings["shift-shortcuts"], "true")
   assert.equal(settings[menu.OPEN_DASHBOARD_AFTER_SAVE], "")
 })
+
+test("restoreWindows opens each list as a window of its own, in order", async () => {
+  const created = []
+  const api = {
+    windows: { create: async properties => { created.push(properties); return { id: created.length } } },
+    tabs: { create: async () => { throw new Error("not expected") } }
+  }
+  assert.deepEqual(await menu.restoreWindows(api, [["https://a.test", "https://b.test"], [], ["https://c.test"]]), {
+    restoredCount: 3
+  })
+  assert.deepEqual(created, [
+    { url: ["https://a.test", "https://b.test"], focused: true },
+    { url: ["https://c.test"], focused: true }
+  ])
+})
