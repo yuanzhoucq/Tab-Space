@@ -250,6 +250,32 @@ test('waits for Safari close results to become visible before acknowledging them
   assert.deepEqual(delays, [25, 50])
 })
 
+test('only a switcher close after saving keeps the tabs out of auto-save', async () => {
+  const suppressed = []
+  const removed = []
+  const browserApi = {
+    queryTabs: async () => [],
+    removeTabs: async ids => { removed.push(ids) }
+  }
+  const archive = { suppress: ids => suppressed.push(ids) }
+  const controller = background.createController({ browserApi, client: {}, archive })
+
+  await controller.closeSwitcherTabs([3])
+  assert.deepEqual(suppressed, [])
+  await controller.closeSwitcherTabs([5], true)
+  assert.deepEqual(suppressed, [[5]])
+  assert.deepEqual(removed, [[3], [5]])
+
+  const calls = []
+  const client = { request: async () => {} }
+  const recorder = { closeSwitcherTabs: async (ids, saved) => { calls.push(saved); return { closed: 1 } } }
+  await background.handleSwitcherEvent(
+    { event: 'switcher.tabs.close', requestID: 'r1', tabIDs: [1] }, recorder, client)
+  await background.handleSwitcherEvent(
+    { event: 'switcher.tabs.close', requestID: 'r2', tabIDs: [1], saved: true }, recorder, client)
+  assert.deepEqual(calls, [false, true])
+})
+
 test('answers a switcher close event even when closing fails outright', async () => {
   const requests = []
   const client = { request: async (method, params) => requests.push([method, params]) }

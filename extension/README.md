@@ -214,8 +214,11 @@ tab closing still runs only after that acknowledgement.
 
 The macOS tab switcher reaches this extension over the same bridge, through two
 capabilities advertised separately at handshake: `switcher.tabs.v1` lists the
-open tabs, and `switcher.tabs.close.v1` closes the ones the app has already
-saved. They are separate so an app build that predates save-and-close still gets
+open tabs, and `switcher.tabs.close.v1` closes tabs. A close carries
+`saved: true` when the app has just saved those tabs, which keeps them out of
+auto-save; ⌘W and ⌘⌫ close without saving (`saved: false`, or no flag from an
+older app), so auto-save keeps those pages like any tab the user closes. The
+capabilities are separate so an app build that predates save-and-close still gets
 tab listing, and a newer app knows not to ask an older extension to close
 anything. The close reply reports how many tabs actually went away — measured
 after the fact, not assumed — so the app can tell the user when tabs were saved

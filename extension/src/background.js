@@ -1917,16 +1917,18 @@
       return { activated: true }
     }
 
-    // The app only sends this after the store has confirmed the save, so these
-    // ids always name tabs that are already archived.
-    async function closeSwitcherTabs(tabIds) {
+    // `saved` is true when the app closes tabs the store has just confirmed
+    // saving; only those stay out of auto-save. ⌘W and ⌘⌫ close without
+    // saving, so those pages are kept as any tab the user closes is.
+    async function closeSwitcherTabs(tabIds, saved = false) {
       const ids = Array.isArray(tabIds)
         ? Array.from(new Set(tabIds.filter(Number.isInteger)))
         : []
       if (ids.length === 0) return { closed: 0 }
+      const remove = saved ? removeOwnTabs : target => browserApi.removeTabs(target)
 
       try {
-        await removeOwnTabs(ids)
+        await remove(ids)
       } catch (error) {
         // A single id the user closed in the meantime rejects the whole batch,
         // so retry one at a time before giving up on the rest. Pass the scalar
@@ -1934,7 +1936,7 @@
         // while Chromium and Firefox accept both forms.
         for (const id of ids) {
           try {
-            await removeOwnTabs(id)
+            await remove(id)
           } catch (singleError) {
             // Counted below, not here.
           }
@@ -2263,7 +2265,7 @@
       // Always answer, even on failure. The app waits on this reply to decide
       // whether to tell the user their tabs are saved but still open; staying
       // silent would leave it waiting for the 3 s timeout to say the same thing.
-      return controller.closeSwitcherTabs(event.tabIDs).then(
+      return controller.closeSwitcherTabs(event.tabIDs, event.saved === true).then(
         result => client.request("switcher.tabs.closed", {
           requestID: event.requestID,
           closed: result.closed
