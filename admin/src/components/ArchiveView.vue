@@ -523,8 +523,9 @@ export default {
       return count > 1 ? this.lang.archiveWindowCount.replace("{count}", count) : ""
     },
     // The pages shown, with a heading before each window's when the period
-    // had several and the full list is on screen. The latest window comes
-    // first; each keeps the number it had in the order the windows appeared.
+    // had several and the full list is on screen. Windows still open come
+    // first, being what is in use now; then the latest window first. Each
+    // keeps the number it had in the order the windows appeared.
     // While the period goes on, the windows still open say so; an ended period
     // is a record and marks none, so nothing in it goes stale.
     //
@@ -539,7 +540,10 @@ export default {
       }
       const several = windows.length > 1
       const rows = []
-      windows.map((window, index) => [window, index]).reverse().forEach(([window, index]) => {
+      const ordered = windows.map((window, index) => [window, index]).reverse()
+      const open = ordered.filter(([window]) => this.windowOpen(entry, window))
+      const closed = ordered.filter(([window]) => !this.windowOpen(entry, window))
+      ;[...open, ...closed].forEach(([window, index]) => {
         if (several) {
           const label = this.lang.archiveWindowLabel.replace("{n}", index + 1)
           rows.push({

@@ -4378,7 +4378,7 @@ test('closes open auto-saved windows instead of deleting them, and keeps or dele
   })
   await page.getByTestId('filter-archive').click()
   const live = page.getByTestId('archive-entry-archive-live')
-  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3 · open', 'Window 2', 'Window 1 · open'])
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3 · open', 'Window 1 · open', 'Window 2'])
   // Open things are closed, not deleted; a closed window can be deleted.
   await expect(live.getByTestId('archive-delete')).toHaveCount(0)
   await expect(live.getByTestId('archive-close')).toHaveCount(1)
@@ -4404,13 +4404,13 @@ test('closes open auto-saved windows instead of deleting them, and keeps or dele
   await expect.poll(() => lastBridgeCommand(page, 'CloseArchiveWindows')).toMatchObject({
     payload: { id: 'archive-live', windowIds: ['12'] }
   })
-  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3', 'Window 2', 'Window 1 · open'])
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 1 · open', 'Window 3', 'Window 2'])
 
   await live.getByTestId('archive-delete-window').first().click()
   await expect.poll(() => lastBridgeCommand(page, 'DeleteArchiveWindow')).toMatchObject({
     payload: { id: 'archive-live', windowIndex: 2, windowId: '12' }
   })
-  await expect(live.getByTestId('archive-window')).toHaveText(['Window 2', 'Window 1 · open'])
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 1 · open', 'Window 2'])
 
   // Closing the entry closes what is still open; then it can be deleted.
   await live.getByTestId('archive-close').click()
@@ -4431,7 +4431,7 @@ test('a library in a browser that does not record the period neither closes nor 
   })
   await page.getByTestId('filter-archive').click()
   const live = page.getByTestId('archive-entry-archive-live')
-  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3 · open', 'Window 2', 'Window 1 · open'])
+  await expect(live.getByTestId('archive-window')).toHaveText(['Window 3 · open', 'Window 1 · open', 'Window 2'])
   await expect(live.getByTestId('archive-close')).toHaveCount(0)
   await expect(live.getByTestId('archive-delete')).toHaveCount(0)
   await expect(live.getByTestId('archive-close-window')).toHaveCount(0)
