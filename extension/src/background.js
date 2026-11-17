@@ -280,6 +280,10 @@
   const ARCHIVE_PERIOD_KEY = "tabspace-archive-period"
   const ARCHIVE_OUTBOX_KEY = "tabspace-archive-outbox"
   const ARCHIVE_ALIVE_KEY = "tabspace-archive-alive"
+  // Present while the user has auto-save turned off: nothing is recorded,
+  // and the app is asked now and then whether it is back on.
+  const ARCHIVE_OFF_KEY = "tabspace-archive-off"
+  const ARCHIVE_ENABLED_SETTING = "auto-archive-enabled"
   // The same gap as AutoArchiveStore.periodGap in the app.
   const ARCHIVE_PERIOD_GAP_MS = 30 * 60000
   // A relaunch restores windows gradually; tabs that appear this soon after
@@ -295,6 +299,9 @@
   const ARCHIVE_OUTBOX_MAX_AGE_MS = 7 * 86400000
   // A waiting write is retried on ordinary tab events, but not more often.
   const ARCHIVE_OUTBOX_RETRY_MS = 60000
+  // While auto-save is off, tab events ask whether it is back on, but not
+  // more often.
+  const ARCHIVE_ENABLED_CHECK_MS = 60000
   // The app cannot take captures at all, so keeping them would be pointless.
   const ARCHIVE_FINAL_ERRORS = ["unsupported_method", "unsupported_command", "pro_required", "invalid_archive"]
 
@@ -346,10 +353,17 @@
     const setTimer = options.setTimer || ((callback, delay) => root.setTimeout(callback, delay))
     const clearTimer = options.clearTimer || (timer => root.clearTimeout(timer))
     const onCaptured = options.onCaptured || (() => {})
+    // Whether the user has auto-save on, as the app has it.
+    const checkEnabled = options.checkEnabled || null
 
     // Open tabs worth keeping, by id, as last refreshed.
     let cache = null
     let period
+    // `{ checkedAt }` while auto-save is off, null while it is on.
+    let off
+    // The app said auto-save is off: recording stops once the task that
+    // heard it is done.
+    let turningOff = false
     const suppressed = new Map()
     let refreshTimer = null
     let writeTimer = null
@@ -365,7 +379,13 @@
     const early = []
 
     function serial(task) {
-      queue = queue.then(task).catch(() => {})
+      queue = queue.then(async () => {
+        try {
+          return await task()
+        } finally {
+          if (turningOff) await turnOff()
+        }
+      }).catch(() => {})
       return queue
     }
 
@@ -396,6 +416,60 @@
           ? stored
           : null
       }
+      if (off === undefined) {
+        const stored = await read(ARCHIVE_OFF_KEY)
+        off = stored && Number.isFinite(stored.checkedAt) ? stored : null
+      }
+    }
+
+    // Auto-save turned off: what was recorded and not yet written is
+    // dropped, so turning it back on cannot bring in pages from the time it
+    // was off.
+    async function turnOff() {
+      turningOff = false
+      if (writeTimer !== null) {
+        clearTimer(writeTimer)
+        writeTimer = null
+      }
+      if (refreshTimer !== null) {
+        clearTimer(refreshTimer)
+        refreshTimer = null
+      }
+      await load()
+      period = null
+      cache.tabs = {}
+      off = { checkedAt: now() }
+      outboxWaiting = false
+      await storage.set({
+        [ARCHIVE_OFF_KEY]: off,
+        [ARCHIVE_PERIOD_KEY]: null,
+        [ARCHIVE_TABS_KEY]: { tabs: {}, updatedAt: now() },
+        [ARCHIVE_OUTBOX_KEY]: []
+      })
+    }
+
+    // Auto-save back on: a new period begins with the tabs open now as
+    // pages from before it, as on the first run.
+    async function turnOn() {
+      off = null
+      period = null
+      cache.tabs = {}
+      await storage.set({ [ARCHIVE_OFF_KEY]: null })
+      await refresh()
+    }
+
+    // Whether events are recorded. While auto-save is off, an event asks the
+    // app, at most once a minute, whether it is back on.
+    async function recording() {
+      await load()
+      if (!off) return true
+      if (!checkEnabled || now() - off.checkedAt < ARCHIVE_ENABLED_CHECK_MS) return false
+      off = { checkedAt: now() }
+      await storage.set({ [ARCHIVE_OFF_KEY]: off })
+      let enabled = false
+      try { enabled = Boolean(await checkEnabled()) } catch (_) {}
+      if (enabled) await turnOn()
+      return !off
     }
 
     function save() {
@@ -530,6 +604,7 @@
       for (const item of pending) {
         try {
           const result = await send({ id: item.id, startedAt: item.startedAt, endedAt: item.endedAt, windows: item.windows })
+          if (result && result.disabled) turningOff = true
           if (result && result.dismissed && period && item.id === period.id) dismissed = true
           sent += 1
         } catch (error) {
@@ -562,7 +637,22 @@
       await load()
       if (!period) return
       const payload = archivePeriodPayload(period, cache.tabs)
-      if (payload) await drainOutbox(payload)
+      if (payload) {
+        if (!period.written) {
+          period.written = true
+          await save()
+        }
+        await drainOutbox(payload)
+      } else if (period.written) {
+        // Every page the app has for this period has left it, such as a
+        // page from before it closed on its own: the entry goes too.
+        const id = period.id
+        await drainOutbox({ id, startedAt: period.startedAt, endedAt: period.lastActivityAt, windows: [] })
+        if (period && period.id === id) {
+          period.written = false
+          await save()
+        }
+      }
     }
 
     function scheduleWrite(delay) {
@@ -580,6 +670,13 @@
 
     // Ordinary tab events retry a waiting write, at most once a minute, so an
     // app that comes back is caught up without a timer of its own.
+    async function finishStart() {
+      started = true
+      for (const task of early.splice(0)) {
+        try { await task() } catch (_) {}
+      }
+    }
+
     function retryOutboxSoon() {
       if (!outboxWaiting || now() - outboxTriedAt < ARCHIVE_OUTBOX_RETRY_MS) return
       return drainOutbox(null)
@@ -593,6 +690,11 @@
       start(freshBrowser) {
         return serial(async () => {
           await load()
+          if (off) {
+            await recording()
+            await finishStart()
+            return
+          }
           if (freshBrowser) {
             if (period) {
               for (const [tabId, page] of Object.entries(period.pages)) {
@@ -609,10 +711,7 @@
           }
           await refresh()
           await drainOutbox(null)
-          started = true
-          for (const task of early.splice(0)) {
-            try { await task() } catch (_) {}
-          }
+          await finishStart()
         })
       },
       // Something the user did: switching tabs or windows, or a page loaded
@@ -620,7 +719,7 @@
       activity() {
         const at = now()
         return afterStart(async () => {
-          await load()
+          if (!(await recording())) return
           await touch(at)
           await save()
         })
@@ -631,6 +730,7 @@
         refreshTimer = setTimer(() => {
           refreshTimer = null
           serial(async () => {
+            if (!(await recording())) return
             await refresh()
             await retryOutboxSoon()
           })
@@ -646,7 +746,7 @@
       tabRemoved(tabId, removeInfo) {
         const at = now()
         return afterStart(async () => {
-          await load()
+          if (!(await recording())) return
           await touch(at)
           delete cache.tabs[tabId]
           const page = period.pages[tabId]
@@ -665,7 +765,7 @@
       windowRemoved(windowId) {
         const at = now()
         return afterStart(async () => {
-          await load()
+          if (!(await recording())) return
           await touch(at)
           for (const [tabId, page] of Object.entries(period.pages)) {
             if (page.windowId !== windowId || page.closedAlone) continue
@@ -751,6 +851,15 @@
       },
       writeNow() {
         return serial(write)
+      },
+      // The user turned auto-save on or off from a library in this browser.
+      // Elsewhere, the app's answer to the next write says it is off.
+      setEnabled(enabled) {
+        return serial(async () => {
+          await load()
+          if (!enabled && !off) turningOff = true
+          else if (enabled && off) await turnOn()
+        })
       },
       idle() {
         return queue
@@ -2044,6 +2153,9 @@
           if (operation.method === "settings.set" && BUILD_TARGET === "safari" && root.TabSpaceSafariMenu) {
             await browserApi.removeStorage([root.TabSpaceSafariMenu.SETTINGS_CACHED_AT_KEY]).catch(() => {})
           }
+          if (operation.method === "settings.set" && archive && operation.params.name === ARCHIVE_ENABLED_SETTING) {
+            await archive.setEnabled(operation.params.value !== "false")
+          }
         } catch (error) {
           // A refused split is the answer the preview dialog is waiting for,
           // not a transport failure — and the Safari direct bridge has no
@@ -2225,6 +2337,12 @@
           storage: { get: keys => api.getStorage(keys), set: values => api.setStorage(values) },
           queryTabs: query => api.queryTabs(query),
           send: payload => commandClient.request("archive.capture", payload),
+          // Unset means on, and the app always answers with its effective
+          // value; no answer leaves auto-save off until the next check.
+          checkEnabled: async () => {
+            const result = await commandClient.request("settings.get", { name: ARCHIVE_ENABLED_SETTING })
+            return Boolean(result) && result.value !== "false"
+          },
           // A library left open on the archive shows the new entry.
           onCaptured: () => { sendDashboardEvent(api, { event: "archive.changed" }).catch(() => {}) }
         })

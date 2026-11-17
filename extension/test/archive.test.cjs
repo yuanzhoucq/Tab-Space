@@ -28,6 +28,7 @@ function harness(options = {}) {
       return reply(payload)
     },
     onCaptured: () => { captured += 1 },
+    checkEnabled: options.checkEnabled,
     now: () => clock,
     setTimer: (callback, delay) => {
       const timer = { callback, at: clock + delay, done: false }
@@ -485,4 +486,87 @@ test('a browser that refuses a list of addresses gets the window filled tab by t
     ['window', { url: 'https://a.test/', focused: true }],
     ['tab', { windowId: 7, url: 'https://b.test/', active: false }]
   ])
+})
+
+test('a period whose every page left it clears what the app has for it', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a')] })
+  await h.tracker.start(false)
+  await h.advance(3000)
+  assert.deepEqual(titles(last(h)), [['a']])
+  const id = last(h).id
+  h.tracker.tabRemoved(1, { windowId: 10, isWindowClosing: false })
+  h.setTabs([])
+  await h.advance(3000)
+  assert.equal(last(h).id, id)
+  assert.deepEqual(last(h).windows, [])
+  const count = h.sent.length
+  h.tracker.activity()
+  await h.advance(MINUTE)
+  assert.equal(h.sent.length, count, 'an empty period is cleared once')
+  await open(h, [tab(2, 10, 'b')])
+  await h.advance(3000)
+  assert.equal(last(h).id, id)
+  assert.deepEqual(titles(last(h)), [['b']])
+})
+
+test('a period that never had pages is not sent', async () => {
+  const h = harness({ tabs: [] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a', { pinned: true })])
+  await h.advance(3000)
+  assert.deepEqual(h.sent, [])
+})
+
+test('auto-save turned off stops recording; turned back on, the time it was off stays out', async () => {
+  let enabled = false
+  let checks = 0
+  const h = harness({ tabs: [tab(1, 10, 'a')], checkEnabled: async () => { checks += 1; return enabled } })
+  await h.tracker.start(false)
+  await h.advance(3000)
+  const before = last(h).id
+  h.replyWith(() => ({ archived: false, disabled: true }))
+  await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b')])
+  await h.advance(3000)
+  assert.equal(h.store['tabspace-archive-period'], null)
+  assert.deepEqual(h.store['tabspace-archive-outbox'], [])
+  h.replyWith(() => ({ archived: true }))
+
+  // Browsing while it is off: c opens and closes, b closes.
+  await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b'), tab(3, 10, 'c')])
+  h.tracker.tabRemoved(3, { windowId: 10, isWindowClosing: false })
+  h.tracker.tabRemoved(2, { windowId: 10, isWindowClosing: false })
+  h.setTabs([tab(1, 10, 'a')])
+  await h.advance(3000)
+  const sentWhileOff = h.sent.length
+  assert.equal(h.store['tabspace-archive-period'], null)
+
+  enabled = true
+  await h.advance(MINUTE)
+  await open(h, [tab(1, 10, 'a'), tab(4, 10, 'd')])
+  await h.advance(3000)
+  assert.ok(checks >= 1)
+  assert.ok(h.sent.length > sentWhileOff)
+  assert.notEqual(last(h).id, before)
+  for (const payload of h.sent.slice(sentWhileOff)) {
+    assert.ok(!payload.windows.some(window => window.pages.some(page => ['b', 'c'].includes(page.title))))
+  }
+  assert.deepEqual(titles(last(h)), [['a', 'd']])
+  assert.deepEqual(carried(last(h)), [[true, true]], 'what was open when it came back on came from before')
+})
+
+test('the library turning auto-save off and on takes effect at once', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a')], checkEnabled: async () => false })
+  await h.tracker.start(false)
+  await h.advance(3000)
+  const count = h.sent.length
+  await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b')])
+  await h.tracker.setEnabled(false)
+  await h.advance(3000)
+  assert.equal(h.sent.length, count, 'the pending write is dropped')
+  await open(h, [tab(1, 10, 'a')])
+  h.setTabs([tab(1, 10, 'a'), tab(3, 10, 'c')])
+  await h.tracker.setEnabled(true)
+  await h.advance(3000)
+  assert.deepEqual(titles(last(h)), [['a', 'c']])
+  assert.deepEqual(carried(last(h)), [[true, true]])
 })
