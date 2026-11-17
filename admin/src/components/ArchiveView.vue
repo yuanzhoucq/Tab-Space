@@ -113,8 +113,9 @@
           </div>
           <ul v-if="expanded[entry.id]" class="archive-sites titles-sites">
             <template v-for="row in siteRows(entry, entry.sites)">
-            <li v-if="row.window" :key="row.key" class="archive-window" data-testid="archive-window">
-              <span>{{ row.label }}</span>
+            <li v-if="row.window" :key="row.key" :class="['archive-window', {'archive-window-open': row.open}]"
+                data-testid="archive-window">
+              <span><i v-if="row.open" class="archive-window-dot" aria-hidden="true"></i>{{ row.label }}</span>
               <button type="button" class="btn restore-btn" data-testid="archive-open-window"
                       :aria-label="lang.archiveOpenWindow" :title="lang.archiveOpenWindow" @click.stop="openWindow(entry, row.window)">
                 <v-icon name="external-link" class="btn-icon" :stroke-width="2.4"></v-icon>
@@ -193,8 +194,9 @@
                card opens it, as on a session card. -->
           <ul :class="['archive-sites', {'collapsed-sites': isCompact(entry)}]" data-testid="archive-sites">
             <template v-for="row in siteRows(entry, visibleSites(entry))">
-            <li v-if="row.window" :key="row.key" class="archive-window" data-testid="archive-window">
-              <span>{{ row.label }}</span>
+            <li v-if="row.window" :key="row.key" :class="['archive-window', {'archive-window-open': row.open}]"
+                data-testid="archive-window">
+              <span><i v-if="row.open" class="archive-window-dot" aria-hidden="true"></i>{{ row.label }}</span>
               <button type="button" class="btn restore-btn" data-testid="archive-open-window"
                       :aria-label="lang.archiveOpenWindow" :title="lang.archiveOpenWindow" @click.stop="openWindow(entry, row.window)">
                 <v-icon name="external-link" class="btn-icon" :stroke-width="2.4"></v-icon>
@@ -551,6 +553,7 @@ export default {
             window,
             index,
             windowKey: `${entry.id}:${index}`,
+            open: this.windowOpen(entry, window),
             label: this.windowOpen(entry, window) ? `${label} · ${this.lang.archiveWindowOpen}` : label
           })
         }
@@ -976,6 +979,24 @@ export default {
 /* Only the label stands apart; the buttons keep the card header's spacing. */
 .archive-window > span {
   margin-right: 6px;
+}
+
+/* A window still open: told apart at a glance, without a badge. */
+.archive-window-open {
+  color: var(--primary-color, #fa8072);
+}
+
+.archive-window > span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.archive-window-dot {
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background-color: var(--primary-color, #fa8072);
 }
 
 .archive-window:first-child {
