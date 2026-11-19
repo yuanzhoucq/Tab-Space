@@ -1369,10 +1369,13 @@
 
     return {
       queryTabs(query) { return call(extensionApi.tabs, "query", query) },
-      // Checking never prompts; only reading a tab's address does.
+      // Checking never prompts; only reading a tab's address does. Safari's
+      // "Always Allow on Every Website" grants web pages, not <all_urls>,
+      // which also covers file: and the like, so asking for <all_urls> was
+      // always false there (CI E2E, Safari 17–27). Either grant covers this.
       hasEverySiteAccess() {
         if (!extensionApi.permissions || !extensionApi.permissions.contains) return Promise.resolve(true)
-        return call(extensionApi.permissions, "contains", { origins: ["<all_urls>"] })
+        return call(extensionApi.permissions, "contains", { origins: ["*://*/*"] })
       },
       createTab(properties) { return call(extensionApi.tabs, "create", properties) },
       updateTab(id, properties) { return call(extensionApi.tabs, "update", id, properties) },
