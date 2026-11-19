@@ -166,6 +166,7 @@
   "archiveLocalSync": "Bewaar er een als sessie en hij wordt via iCloud gesynchroniseerd, net als elke sessie.",
   "archiveLastCaptured": "Laatst bewaard {time}",
   "archiveDisabled": "Automatisch bewaren staat uit. Wat je nu bekijkt, wordt niet bewaard.",
+  "archiveNeedsSiteAccess": "Automatisch bewaren is gepauzeerd: het heeft in Safari toegang tot alle websites nodig. Klik in Safari-instellingen › Extensies › Tab Space op ‘Altijd toestaan op alle websites’.",
   "archiveRetention": "Je abonnement toont automatisch bewaarde items van de laatste {days} dagen.",
   "archiveShowHidden": "Upgrade om meer te zien",
   "archiveNothingYet": "Nog niets automatisch bewaard. Surf in Safari en je vensters verschijnen hier.",

@@ -115,7 +115,8 @@ async function openDashboard(page, options = {}) {
     archiveOlderEntries,
     archiveRetentionDays,
     archiveHiddenCount,
-    archiveLive
+    archiveLive,
+    archiveNeedsSiteAccess
   }) => {
     const clone = value => JSON.parse(JSON.stringify(value))
     const settingsKey = 'tabspace-e2e-settings'
@@ -165,7 +166,8 @@ async function openDashboard(page, options = {}) {
         lastCapturedAt: currentArchive.length > 0 ? currentArchive[0].updatedAt : undefined,
         ...(archiveRetentionDays ? { retentionDays: archiveRetentionDays, storageDays: 365 } : {}),
         ...(archiveHiddenCount ? { hiddenCount: archiveHiddenCount } : {}),
-        ...(currentLive ? { live: currentLive } : {})
+        ...(currentLive ? { live: currentLive } : {}),
+        ...(archiveNeedsSiteAccess ? { needsSiteAccess: true } : {})
       }
     })
 
@@ -591,7 +593,8 @@ async function openDashboard(page, options = {}) {
     archiveOlderEntries: options.archiveOlderEntries || null,
     archiveRetentionDays: options.archiveRetentionDays || 0,
     archiveHiddenCount: options.archiveHiddenCount || 0,
-    archiveLive: options.archiveLive || null
+    archiveLive: options.archiveLive || null,
+    archiveNeedsSiteAccess: Boolean(options.archiveNeedsSiteAccess)
   })
 
   await page.route('**/favicon.ico', route => route.fulfill({ status: 204, body: '' }))
@@ -4280,6 +4283,19 @@ test('keeps the archive hidden when the app has none', async ({ page }) => {
   await expect(page.getByTestId('filter-archive')).toHaveCount(0)
 })
 
+test('says how to give Safari access when auto-save cannot read tabs', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: sessions,
+    nativeProtocolVersion: '2',
+    entitlementTier: 'plus',
+    archiveEntries,
+    archiveNeedsSiteAccess: true
+  })
+  await page.getByTestId('filter-archive').click()
+  await expect(page.getByTestId('archive-needs-access')).toContainText('Always Allow on Every Website')
+  await expect(page.getByTestId('archive-off')).toHaveCount(0)
+})
+
 test('opens, keeps and deletes archived windows', async ({ page }) => {
   await openDashboard(page, {
     initialSessions: sessions,
@@ -4290,6 +4306,7 @@ test('opens, keeps and deletes archived windows', async ({ page }) => {
   await page.getByTestId('filter-archive').click()
   await expect(page.getByTestId('archive-view')).toBeVisible()
   await expect(page.getByTestId('archive-off')).toHaveCount(0)
+  await expect(page.getByTestId('archive-needs-access')).toHaveCount(0)
   await page.getByTestId('archive-help').click()
   await expect(page.getByTestId('archive-help-popover')).toContainText('by period')
   await page.getByTestId('archive-local').click()

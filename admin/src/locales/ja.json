@@ -166,6 +166,7 @@
   "archiveLocalSync": "セッションとして保存すると、ほかのセッションと同じように iCloud で同期されます。",
   "archiveLastCaptured": "最終保存 {time}",
   "archiveDisabled": "自動保存はオフです。今ブラウズしている内容は保存されません。",
+  "archiveNeedsSiteAccess": "自動保存は一時停止中です。Safari ですべてのWebサイトへのアクセスが必要です。Safari の設定 › 機能拡張 › Tab Space で「すべてのWebサイトで常に許可」をクリックしてください。",
   "archiveRetention": "現在のプランでは直近 {days} 日間の自動保存を表示します。",
   "archiveShowHidden": "アップグレードしてさらに表示",
   "archiveNothingYet": "自動保存されたものはまだありません。Safari でブラウズすると、ウインドウがここに表示されます。",

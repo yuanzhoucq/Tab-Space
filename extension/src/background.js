@@ -355,6 +355,11 @@
     const onCaptured = options.onCaptured || (() => {})
     // Whether the user has auto-save on, as the app has it.
     const checkEnabled = options.checkEnabled || null
+    // Whether tab addresses may be read without asking. Safari treats reading
+    // a tab's address as a request for access to its site: without access to
+    // every website, each refresh put a "would like to access" prompt over
+    // the page and turned the next toolbar click into one. Unset means yes.
+    const canReadTabs = options.canReadTabs || null
 
     // Open tabs worth keeping, by id, as last refreshed.
     let cache = null
@@ -462,6 +467,7 @@
     // app, at most once a minute, whether it is back on.
     async function recording() {
       await load()
+      if (!(await readable())) return false
       if (!off) return true
       if (!checkEnabled || now() - off.checkedAt < ARCHIVE_ENABLED_CHECK_MS) return false
       off = { checkedAt: now() }
@@ -470,6 +476,11 @@
       try { enabled = Boolean(await checkEnabled()) } catch (_) {}
       if (enabled) await turnOn()
       return !off
+    }
+
+    async function readable() {
+      if (!canReadTabs) return true
+      try { return Boolean(await canReadTabs()) } catch (_) { return false }
     }
 
     function save() {
@@ -709,7 +720,7 @@
             beginPeriod(now())
             period.carryUntil = now() + ARCHIVE_RESTART_SETTLE_MS
           }
-          await refresh()
+          if (await readable()) await refresh()
           await drainOutbox(null)
           await finishStart()
         })
@@ -786,6 +797,11 @@
         for (const id of [].concat(tabIds || [])) {
           if (Number.isInteger(id)) suppressed.set(id, until)
         }
+      },
+      // False while Safari would prompt for every tab read: nothing is
+      // recorded then, and the library says how to give access.
+      readsTabs() {
+        return readable()
       },
       // The period this browser is recording and the keys of its windows
       // that are open now: what the library may close here.
@@ -1353,6 +1369,11 @@
 
     return {
       queryTabs(query) { return call(extensionApi.tabs, "query", query) },
+      // Checking never prompts; only reading a tab's address does.
+      hasEverySiteAccess() {
+        if (!extensionApi.permissions || !extensionApi.permissions.contains) return Promise.resolve(true)
+        return call(extensionApi.permissions, "contains", { origins: ["<all_urls>"] })
+      },
       createTab(properties) { return call(extensionApi.tabs, "create", properties) },
       updateTab(id, properties) { return call(extensionApi.tabs, "update", id, properties) },
       updateWindow(id, properties) { return call(extensionApi.windows, "update", id, properties) },
@@ -2216,8 +2237,11 @@
       // with every list the library gets through it.
       if (archive && messages.some(item => item.cmd === "ReturnArchive")) {
         const live = await archive.live()
+        const needsSiteAccess = !(await archive.readsTabs())
         for (const item of messages) {
-          if (item.cmd === "ReturnArchive" && live) item.archive = { ...item.archive, live }
+          if (item.cmd !== "ReturnArchive") continue
+          if (live) item.archive = { ...item.archive, live }
+          if (needsSiteAccess) item.archive = { ...item.archive, needsSiteAccess }
         }
       }
       return { messages, result }
@@ -2364,6 +2388,7 @@
       ? createArchiveTracker({
           storage: { get: keys => api.getStorage(keys), set: values => api.setStorage(values) },
           queryTabs: query => api.queryTabs(query),
+          canReadTabs: () => api.hasEverySiteAccess(),
           send: payload => commandClient.request("archive.capture", payload),
           // Unset means on, and the app always answers with its effective
           // value; no answer leaves auto-save off until the next check.

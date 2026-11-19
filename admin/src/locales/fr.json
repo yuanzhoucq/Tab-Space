@@ -166,6 +166,7 @@
   "archiveLocalSync": "Enregistrez-en une comme session : elle se synchronise via iCloud comme toute session.",
   "archiveLastCaptured": "Dernier enregistrement {time}",
   "archiveDisabled": "L’enregistrement automatique est désactivé. Ce que vous consultez maintenant n’est pas enregistré.",
+  "archiveNeedsSiteAccess": "L’enregistrement automatique est en pause : il a besoin d’accéder à tous les sites web dans Safari. Dans Réglages de Safari › Extensions › Tab Space, cliquez sur « Toujours autoriser sur tous les sites web ».",
   "archiveRetention": "Votre formule affiche les éléments enregistrés automatiquement des {days} derniers jours.",
   "archiveShowHidden": "Passez à la version supérieure pour en voir plus",
   "archiveNothingYet": "Rien d’enregistré automatiquement pour l’instant. Naviguez dans Safari et vos fenêtres apparaîtront ici.",

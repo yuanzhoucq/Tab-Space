@@ -166,6 +166,7 @@
   "archiveLocalSync": "Salvane una come sessione e verrà sincronizzata con iCloud come ogni sessione.",
   "archiveLastCaptured": "Ultimo salvataggio {time}",
   "archiveDisabled": "Il salvataggio automatico è disattivato. Ciò che navighi ora non viene salvato.",
+  "archiveNeedsSiteAccess": "Il salvataggio automatico è in pausa: serve l’accesso a tutti i siti web in Safari. In Impostazioni di Safari › Estensioni › Tab Space, fai clic su “Consenti sempre su tutti i siti web”.",
   "archiveRetention": "Il tuo piano mostra gli elementi salvati automaticamente degli ultimi {days} giorni.",
   "archiveShowHidden": "Passa a un piano superiore per vederne di più",
   "archiveNothingYet": "Ancora nulla di salvato automaticamente. Naviga in Safari e le tue finestre appariranno qui.",

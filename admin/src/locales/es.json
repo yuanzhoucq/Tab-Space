@@ -166,6 +166,7 @@
   "archiveLocalSync": "Guarda una como sesión y se sincronizará con iCloud como cualquier sesión.",
   "archiveLastCaptured": "Último guardado {time}",
   "archiveDisabled": "El guardado automático está desactivado. Lo que navegues ahora no se guarda.",
+  "archiveNeedsSiteAccess": "El guardado automático está en pausa: necesita acceso a todos los sitios web en Safari. En Ajustes de Safari › Extensiones › Tab Space, haz clic en «Permitir siempre en todos los sitios web».",
   "archiveRetention": "Tu plan muestra los elementos guardados automáticamente de los últimos {days} días.",
   "archiveShowHidden": "Actualiza para ver más",
   "archiveNothingYet": "Aún no hay nada guardado automáticamente. Navega en Safari y tus ventanas aparecerán aquí.",

@@ -122,7 +122,10 @@ const store = new Vuex.Store({
             query: "",
             // The period this browser is recording and its windows open now,
             // when this browser auto-saves: what the library can close here.
-            live: null
+            live: null,
+            // Safari has no access to every website, so the extension records
+            // nothing rather than prompt on each tab it reads.
+            needsSiteAccess: false
         },
         // The window last kept as a session, as `${entry id}:${window index}`,
         // for a moment of feedback on its button.
@@ -421,7 +424,8 @@ const store = new Vuex.Store({
                             ? data.live.openWindowIds.filter(id => typeof id === "string")
                             : []
                     }
-                    : null
+                    : null,
+                needsSiteAccess: data.needsSiteAccess === true
             }
             if (state.archiveOpenPending) {
                 state.archiveOpenPending = false

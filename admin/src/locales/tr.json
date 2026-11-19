@@ -166,6 +166,7 @@
   "archiveLocalSync": "Birini oturum olarak kaydedin; diğer oturumlar gibi iCloud ile eşzamanlanır.",
   "archiveLastCaptured": "Son kayıt {time}",
   "archiveDisabled": "Otomatik kaydetme kapalı. Şu an gezdikleriniz kaydedilmiyor.",
+  "archiveNeedsSiteAccess": "Otomatik kaydetme duraklatıldı: Safari’de tüm web sitelerine erişmesi gerekiyor. Safari Ayarları › Uzantılar › Tab Space’te “Tüm Web Sitelerinde Her Zaman İzin Ver”i tıklayın.",
   "archiveRetention": "Planınız son {days} günün otomatik kaydedilen öğelerini gösterir.",
   "archiveShowHidden": "Daha fazlasını görmek için yükseltin",
   "archiveNothingYet": "Henüz otomatik kaydedilen bir şey yok. Safari’de gezinin, pencereleriniz burada görünecek.",

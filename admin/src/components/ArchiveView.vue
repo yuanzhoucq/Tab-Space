@@ -62,6 +62,9 @@
       </label>
     </div>
     <p v-if="!archive.enabled" class="archive-note" data-testid="archive-off">{{ lang.archiveDisabled }}</p>
+    <p v-else-if="archive.needsSiteAccess" class="archive-note" data-testid="archive-needs-access">
+      {{ lang.archiveNeedsSiteAccess }}
+    </p>
     <p v-if="retentionLimited" class="archive-note" data-testid="archive-retention">
       {{ retentionText }}
       <button v-if="archive.hiddenCount > 0" type="button" class="archive-upgrade-link"

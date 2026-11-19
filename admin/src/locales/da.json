@@ -166,6 +166,7 @@
   "archiveLocalSync": "Gem en som session, så synkroniseres den via iCloud som alle sessioner.",
   "archiveLastCaptured": "Sidst gemt {time}",
   "archiveDisabled": "Automatisk gemning er slået fra. Det, du browser nu, gemmes ikke.",
+  "archiveNeedsSiteAccess": "Automatisk gemning er sat på pause: den skal have adgang til alle websteder i Safari. Klik på “Tillad altid på alle websteder” i Safari-indstillinger › Udvidelser › Tab Space.",
   "archiveRetention": "Din plan viser autogemte elementer fra de sidste {days} dage.",
   "archiveShowHidden": "Opgrader for at se mere",
   "archiveNothingYet": "Intet gemt automatisk endnu. Brows i Safari, så dukker dine vinduer op her.",

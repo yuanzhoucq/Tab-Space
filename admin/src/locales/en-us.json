@@ -166,6 +166,7 @@
   "archiveLocalSync": "Keep one as a session and it syncs through iCloud like any saved session.",
   "archiveLastCaptured": "Last saved {time}",
   "archiveDisabled": "Auto-save is off. What you browse now isn’t saved.",
+  "archiveNeedsSiteAccess": "Auto-save is paused: it needs access to every website in Safari. In Safari Settings › Extensions › Tab Space, click “Always Allow on Every Website”.",
   "archiveRetention": "Your plan shows auto-saved items from the last {days} days.",
   "archiveShowHidden": "Upgrade to see more",
   "archiveNothingYet": "Nothing auto-saved yet. Browse in Safari and your windows will appear here.",

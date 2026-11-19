@@ -9,6 +9,7 @@ function harness(options = {}) {
   const store = { ...(options.stored || {}) }
   let clock = options.clock || 1_000_000
   let tabs = options.tabs || []
+  let queries = 0
   const timers = []
   const sent = []
   let failing = options.failing || null
@@ -20,7 +21,8 @@ function harness(options = {}) {
       async get(key) { return { [key]: store[key] } },
       async set(values) { Object.assign(store, JSON.parse(JSON.stringify(values))) }
     },
-    queryTabs: async () => tabs,
+    queryTabs: async () => { queries += 1; return tabs },
+    canReadTabs: options.canReadTabs,
     send: async payload => {
       if (hanging) return new Promise(() => {})
       if (failing) throw failing
@@ -47,6 +49,7 @@ function harness(options = {}) {
     get clock() { return clock },
     hang() { hanging = true },
     get captured() { return captured },
+    get queries() { return queries },
     async advance(milliseconds) {
       // Let queued events run (and arm their timers) before time moves.
       await tracker.idle()
@@ -601,4 +604,26 @@ test('the library turning auto-save off and on takes effect at once', async () =
   await h.advance(3000)
   assert.deepEqual(titles(last(h)), [['a', 'c']])
   assert.deepEqual(carried(last(h)), [[true, true]])
+})
+
+test('without access to every website, no tab is read until access is given', async () => {
+  let access = false
+  const h = harness({ tabs: [tab(1, 10, 'a', { index: 0 })], canReadTabs: async () => access })
+  await h.tracker.start(true)
+  await open(h, [tab(1, 10, 'a', { index: 0 }), tab(2, 10, 'b', { index: 1 })])
+  h.tracker.activity()
+  h.tracker.tabRemoved(2, { windowId: 10, isWindowClosing: false })
+  await h.advance(3 * MINUTE)
+  assert.equal(h.queries, 0)
+  assert.equal(h.sent.length, 0)
+  assert.equal(await h.tracker.readsTabs(), false)
+
+  access = true
+  await open(h, [tab(1, 10, 'a', { index: 0 }), tab(3, 10, 'c', { index: 1 })])
+  h.tracker.tabRemoved(3, { windowId: 10, isWindowClosing: false })
+  h.setTabs([tab(1, 10, 'a', { index: 0 })])
+  await h.advance(3000)
+  assert.ok(h.queries > 0)
+  assert.equal(await h.tracker.readsTabs(), true)
+  assert.ok(titles(last(h))[0].includes('c'))
 })

@@ -166,6 +166,7 @@
   "archiveLocalSync": "Spara en som session så synkas den via iCloud som alla sessioner.",
   "archiveLastCaptured": "Senast sparat {time}",
   "archiveDisabled": "Automatisk sparning är av. Det du surfar nu sparas inte.",
+  "archiveNeedsSiteAccess": "Automatisk sparning är pausad: den behöver åtkomst till alla webbplatser i Safari. Klicka på ”Tillåt alltid på alla webbplatser” i Safari-inställningar › Tillägg › Tab Space.",
   "archiveRetention": "Din plan visar autosparade objekt från de senaste {days} dagarna.",
   "archiveShowHidden": "Uppgradera för att se mer",
   "archiveNothingYet": "Inget har sparats automatiskt ännu. Surfa i Safari så visas dina fönster här.",

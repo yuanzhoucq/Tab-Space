@@ -166,6 +166,7 @@
   "archiveLocalSync": "Sichere eine als Sitzung, dann wird sie wie jede Sitzung über iCloud synchronisiert.",
   "archiveLastCaptured": "Zuletzt gesichert {time}",
   "archiveDisabled": "Automatisches Sichern ist aus. Was du jetzt besuchst, wird nicht gesichert.",
+  "archiveNeedsSiteAccess": "Automatisches Sichern ist pausiert: Es braucht in Safari Zugriff auf alle Websites. Klicke in den Safari-Einstellungen › Erweiterungen › Tab Space auf „Auf allen Websites immer erlauben“.",
   "archiveRetention": "Dein Plan zeigt automatisch gesicherte Einträge der letzten {days} Tage.",
   "archiveShowHidden": "Upgrade, um mehr zu sehen",
   "archiveNothingYet": "Noch nichts automatisch gesichert. Surfe in Safari, dann erscheinen deine Fenster hier.",

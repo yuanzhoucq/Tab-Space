@@ -166,6 +166,7 @@
   "archiveLocalSync": "Zapisz jedną jako sesję, a zsynchronizuje się przez iCloud jak każda sesja.",
   "archiveLastCaptured": "Ostatni zapis {time}",
   "archiveDisabled": "Automatyczne zapisywanie jest wyłączone. To, co teraz przeglądasz, nie jest zapisywane.",
+  "archiveNeedsSiteAccess": "Automatyczne zapisywanie jest wstrzymane: potrzebuje dostępu do wszystkich witryn w Safari. W Ustawieniach Safari › Rozszerzenia › Tab Space kliknij „Zawsze pozwalaj na wszystkich witrynach”.",
   "archiveRetention": "Twój plan pokazuje autozapisane elementy z ostatnich {days} dni.",
   "archiveShowHidden": "Przejdź na wyższy plan, aby zobaczyć więcej",
   "archiveNothingYet": "Nic jeszcze nie zapisano automatycznie. Przeglądaj w Safari, a Twoje okna pojawią się tutaj.",
