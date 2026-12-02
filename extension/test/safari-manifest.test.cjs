@@ -61,3 +61,42 @@ test("builds the Safari MV3 manifest without other-browser keys", async () => {
   assert.match(background, /\}\)\n+;\n\(function \(root, factory\)/)
   assert.doesNotThrow(() => new Function(background))
 })
+
+test("only the Safari package is localized, and every locale names every context-menu title", async () => {
+  // Not the other targets: background.test.cjs builds and inspects those in
+  // parallel. src/ is what every package copies, so it must hold no _locales.
+  await run(process.execPath, ["build.mjs", "safari"], { cwd: extensionRoot })
+  const { readdir } = require("node:fs/promises")
+  const safari = JSON.parse(await readFile(join(extensionRoot, "dist/safari/manifest.json"), "utf8"))
+  assert.equal(safari.default_locale, "en")
+  assert.equal((await readdir(join(extensionRoot, "src"))).includes("_locales"), false)
+
+  const locales = await readdir(join(extensionRoot, "dist/safari/_locales"))
+  const english = JSON.parse(await readFile(join(extensionRoot, "dist/safari/_locales/en/messages.json"), "utf8"))
+  const menuSource = await readFile(join(extensionRoot, "src/safari/menu.js"), "utf8")
+  for (const key of Object.keys(english)) assert.ok(menuSource.includes(`${key}:`), `menu.js falls back for ${key}`)
+  for (const locale of locales) {
+    const messages = JSON.parse(await readFile(join(extensionRoot, `dist/safari/_locales/${locale}/messages.json`), "utf8"))
+    assert.deepEqual(Object.keys(messages).sort(), Object.keys(english).sort(), locale)
+    for (const [key, entry] of Object.entries(messages)) assert.ok(entry.message.trim(), `${locale} ${key}`)
+  }
+  assert.ok(locales.includes("zh_CN"))
+})
+
+test("the Safari background script has no non-ASCII characters outside comments", async () => {
+  // Safari read a literal "…" before a closing backtick as part of a wider
+  // character, left the template literal open and failed to load the whole
+  // background page. Comments are safe; code and strings use escapes.
+  await run(process.execPath, ["build.mjs", "safari"], { cwd: extensionRoot })
+  const source = await readFile(join(extensionRoot, "dist/safari/background.js"), "utf8")
+  const offending = source.split("\n")
+    .map((line, index) => [index + 1, line])
+    .filter(([, line]) => {
+      const trimmed = line.trim()
+      if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return false
+      const comment = line.indexOf(" // ")
+      const code = comment >= 0 ? line.slice(0, comment) : line
+      return /[^\x00-\x7f]/.test(code)
+    })
+  assert.deepEqual(offending, [])
+})

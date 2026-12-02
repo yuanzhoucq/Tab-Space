@@ -1,0 +1,30 @@
+{
+  "contextSaveCurrentPage": {
+    "message": "Зберегти поточну сторінку",
+    "description": "Page context menu: save the current page as a new session."
+  },
+  "contextSaveAllPages": {
+    "message": "Зберегти всі сторінки",
+    "description": "Page context menu: save every page in the window as a new session."
+  },
+  "contextSaveLink": {
+    "message": "Зберегти посилання",
+    "description": "Link context menu: save the link as a new session without opening it."
+  },
+  "contextSavePageTo": {
+    "message": "Зберегти поточну сторінку в",
+    "description": "Page context menu: submenu listing sessions to save the current page to."
+  },
+  "contextSaveAllPagesTo": {
+    "message": "Зберегти всі сторінки в",
+    "description": "Page context menu: submenu listing sessions to save every page in the window to."
+  },
+  "contextSaveLinkTo": {
+    "message": "Зберегти посилання в",
+    "description": "Link context menu: submenu listing sessions to save the link to."
+  },
+  "contextUntitledSession": {
+    "message": "Сесія без назви",
+    "description": "Name shown for a session with no title or page titles."
+  }
+}

@@ -132,6 +132,7 @@ function manifestFor(target) {
   if (target === "safari") {
     manifest.background = { scripts: ["background.js"] }
     manifest.permissions.push("nativeMessaging", "contextMenus", "webNavigation")
+    manifest.default_locale = "en"
     manifest.host_permissions = ["<all_urls>"]
     // No connect-src for Safari. Safari 17 refuses every loopback connection
     // from an extension page while the manifest CSP has any connect-src at
@@ -233,6 +234,10 @@ for (const target of requestedTargets) {
     }
   }
   if (target === "safari") {
+    // Only Safari has the page context menu, so only its package carries the
+    // translations of its titles. A _locales folder in the other packages
+    // would oblige them to declare default_locale too.
+    await cp(join(extensionRoot, "safari-locales"), join(output, "_locales"), { recursive: true })
     // Only this package carries safari/content-script.js, the page-side end of
     // the direct dashboard bridge, so only here may the shared content script
     // reply through it.

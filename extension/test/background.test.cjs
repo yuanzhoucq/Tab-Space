@@ -758,6 +758,36 @@ test('appends selected tabs to an existing session through the atomic native met
   assert.equal(result.appendedToExisting, true)
 })
 
+test('saves a link that is not open in a tab, as a new session or into an existing one', async () => {
+  const calls = []
+  const browserApi = {
+    queryTabs: async () => [],
+    createTab: async () => {},
+    updateTab: async () => {},
+    removeTabs: async () => {},
+    dashboardUrl: () => 'https://app.mytab.space/'
+  }
+  const client = {
+    request: async (method, params) => { calls.push([method, params]); return {} },
+    pair: async () => {},
+    connect: async () => {}
+  }
+  const controller = background.createController({ browserApi, client })
+  const fresh = await controller.saveSites([{ title: 'B', url: 'https://b.test/' }])
+  assert.equal(calls[0][0], 'sessions.append')
+  assert.deepEqual(calls[0][1].sessions[0].sites, [{ title: 'B', url: 'https://b.test/' }])
+  assert.equal(fresh.savedCount, 1)
+  assert.equal(fresh.openedDashboard, false)
+
+  const appended = await controller.saveSites([{ url: 'https://c.test/' }], { destinationSessionUuid: 's-1' })
+  assert.deepEqual(calls[1], ['sessions.appendTo', { uuid: 's-1', sites: [{ title: 'https://c.test/', url: 'https://c.test/' }] }])
+  assert.equal(appended.appendedToExisting, true)
+
+  // Addresses the library would refuse never reach it.
+  await assert.rejects(controller.saveSites([{ url: 'javascript:alert(1)' }]), error => error.code === 'no_web_tabs')
+  assert.equal(calls.length, 2)
+})
+
 test('opens an existing dashboard tab without relying on port-sensitive match patterns', async () => {
   const calls = []
   const browserApi = {

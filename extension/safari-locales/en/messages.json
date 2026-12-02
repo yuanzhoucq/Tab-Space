@@ -1,0 +1,30 @@
+{
+  "contextSaveCurrentPage": {
+    "message": "Save Current Page",
+    "description": "Page context menu: save the current page as a new session."
+  },
+  "contextSaveAllPages": {
+    "message": "Save All Pages",
+    "description": "Page context menu: save every page in the window as a new session."
+  },
+  "contextSaveLink": {
+    "message": "Save Link",
+    "description": "Link context menu: save the link as a new session without opening it."
+  },
+  "contextSavePageTo": {
+    "message": "Save Current Page To",
+    "description": "Page context menu: submenu listing sessions to save the current page to."
+  },
+  "contextSaveAllPagesTo": {
+    "message": "Save All Pages To",
+    "description": "Page context menu: submenu listing sessions to save every page in the window to."
+  },
+  "contextSaveLinkTo": {
+    "message": "Save Link To",
+    "description": "Link context menu: submenu listing sessions to save the link to."
+  },
+  "contextUntitledSession": {
+    "message": "Untitled session",
+    "description": "Name shown for a session with no title or page titles."
+  }
+}

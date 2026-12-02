@@ -1,0 +1,30 @@
+{
+  "contextSaveCurrentPage": {
+    "message": "Huidige pagina opslaan",
+    "description": "Page context menu: save the current page as a new session."
+  },
+  "contextSaveAllPages": {
+    "message": "Alle pagina's opslaan",
+    "description": "Page context menu: save every page in the window as a new session."
+  },
+  "contextSaveLink": {
+    "message": "Link opslaan",
+    "description": "Link context menu: save the link as a new session without opening it."
+  },
+  "contextSavePageTo": {
+    "message": "Huidige pagina opslaan in",
+    "description": "Page context menu: submenu listing sessions to save the current page to."
+  },
+  "contextSaveAllPagesTo": {
+    "message": "Alle pagina's opslaan in",
+    "description": "Page context menu: submenu listing sessions to save every page in the window to."
+  },
+  "contextSaveLinkTo": {
+    "message": "Link opslaan in",
+    "description": "Link context menu: submenu listing sessions to save the link to."
+  },
+  "contextUntitledSession": {
+    "message": "Naamloze sessie",
+    "description": "Name shown for a session with no title or page titles."
+  }
+}

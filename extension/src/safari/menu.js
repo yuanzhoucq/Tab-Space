@@ -41,6 +41,30 @@
   // it answers or explains a refusal. The default deadline would discard that
   // answer and report a slow request as a handler that stopped answering.
   const AI_NATIVE_TIMEOUT_MS = 90 * 1000
+  // The page context menu: one-click saves to a new session, and "… To"
+  // submenus that save to a session from the toolbar menu's cached slice.
+  // Safari has no menus.onShown, so the list is rebuilt ahead of time — at
+  // start, after a save, and whenever the library changes — and a pick that
+  // has gone stale (deleted, trashed) is saved as a new session instead.
+  const CONTEXT_SAVE_PAGE = "SaveCurrentPageToTabSpace"
+  const CONTEXT_SAVE_ALL = "SaveAllPagesToTabSpace"
+  const CONTEXT_SAVE_LINK = "SaveLinkToTabSpace"
+  const CONTEXT_SAVE_PAGE_TO = "SaveCurrentPageToTabSpaceSession"
+  const CONTEXT_SAVE_ALL_TO = "SaveAllPagesToTabSpaceSession"
+  const CONTEXT_SAVE_LINK_TO = "SaveLinkToTabSpaceSession"
+  const CONTEXT_MENU_RECENT_LIMIT = 10
+  const CONTEXT_MENU_TITLE_LIMIT = 60
+  const CONTEXT_REFRESH_DELAY_MS = 1500
+  // English, for a host without the i18n API; _locales carries the rest.
+  const CONTEXT_MESSAGES = {
+    contextSaveCurrentPage: "Save Current Page",
+    contextSaveAllPages: "Save All Pages",
+    contextSaveLink: "Save Link",
+    contextSavePageTo: "Save Current Page To",
+    contextSaveAllPagesTo: "Save All Pages To",
+    contextSaveLinkTo: "Save Link To",
+    contextUntitledSession: "Untitled session"
+  }
   const REDIRECT_HOSTS = new Set(["mytab.space", "tabspacestatic.joyuer.cn"])
   const REDIRECT_GITHUB_HOSTS = new Set(["joyuer.cn", "yuanzhoucq.github.io"])
 
@@ -393,13 +417,15 @@
           allWindowsIfEnabled: true,
           closeTabsAfterSave: true,
           openDashboardAfterSave: opensDashboardAfterSave(await cachedSettings(context).catch(() => null)),
-          preserveActiveTab: true
+          preserveActiveTab: true,
+          destinationSessionUuid: data && typeof data.destinationSessionUuid === "string" ? data.destinationSessionUuid : ""
         })
       case "SaveCurrentTab":
       case "SaveCurrentPageToTabSpace":
         return controller.saveTabIds(active ? [active.id] : [], {
           closeTabsAfterSave: false,
-          openDashboardAfterSave: opensDashboardAfterSave(await cachedSettings(context).catch(() => null))
+          openDashboardAfterSave: opensDashboardAfterSave(await cachedSettings(context).catch(() => null)),
+          destinationSessionUuid: data && typeof data.destinationSessionUuid === "string" ? data.destinationSessionUuid : ""
         })
       case "CloseRightTabs": return closeRelativeTabs(api, "right")
       case "CloseLeftTabs": return closeRelativeTabs(api, "left")
@@ -524,7 +550,9 @@
   async function menuSessions(context) {
     const { api, client } = context
     const refresh = fetchMenuSessions(client).then(sessions => {
-      call(api.storage.local, "set", { [MENU_SESSIONS_CACHE_KEY]: sessions }).catch(() => {})
+      call(api.storage.local, "set", { [MENU_SESSIONS_CACHE_KEY]: sessions })
+        .then(() => refreshContextMenusIfChanged(context, sessions))
+        .catch(() => {})
       return sessions
     }, error => {
       console.warn("[safari-menu] sessions unavailable for the menu:", error)
@@ -601,14 +629,217 @@
     return { shown: true, result }
   }
 
+  function message(api, key) {
+    try {
+      const text = api.i18n && typeof api.i18n.getMessage === "function" ? api.i18n.getMessage(key) : ""
+      if (text) return text
+    } catch (_) {}
+    return CONTEXT_MESSAGES[key] || key
+  }
+
+  function hasTag(session, name) {
+    return Array.isArray(session && session.tags) && session.tags.some(tag =>
+      tag && typeof tag.name === "string" && tag.name.toLowerCase() === name.toLowerCase())
+  }
+
+  function sessionTitle(api, session) {
+    const sites = Array.isArray(session.sites) ? session.sites : []
+    const title = (typeof session.title === "string" && session.title.trim()) ||
+      (sites[0] && typeof sites[0].title === "string" && sites[0].title.trim()) ||
+      message(api, "contextUntitledSession")
+    // An escape, not the character: Safari decoded a literal ellipsis in this
+    // file with the code that follows it and lost the closing backtick.
+    return title.length > CONTEXT_MENU_TITLE_LIMIT ? title.slice(0, CONTEXT_MENU_TITLE_LIMIT - 1) + "\u2026" : title
+  }
+
+  // What the submenus list, in order: favorites, then recent sessions, each
+  // session once and none in Trash — the toolbar menu's sections, shorter.
+  function contextMenuDestinations(api, sessions) {
+    const live = (Array.isArray(sessions) ? sessions : []).filter(session =>
+      session && typeof session.uuid === "string" && session.uuid && !hasTag(session, "@Trash"))
+    const favorites = live.filter(session => hasTag(session, "@Favorite"))
+    const recent = live.filter(session => !hasTag(session, "@Favorite")).slice(0, CONTEXT_MENU_RECENT_LIMIT)
+    const entry = session => ({ uuid: session.uuid, title: sessionTitle(api, session) })
+    return { favorites: favorites.map(entry), recent: recent.map(entry) }
+  }
+
+  async function cachedMenuSessions(api) {
+    try {
+      const stored = await call(api.storage.local, "get", [MENU_SESSIONS_CACHE_KEY])
+      const sessions = stored && stored[MENU_SESSIONS_CACHE_KEY]
+      return Array.isArray(sessions) ? sessions : []
+    } catch (_) {
+      return []
+    }
+  }
+
+  // Safari's menus.create returns the new id at once but registers the item
+  // later: a child created right after its parent fails with "Parent menu
+  // item not found". So every call waits for its callback (or the promise a
+  // host returns instead), and gives up waiting after a while rather than
+  // stall every later build behind one call Safari never answers.
+  const CONTEXT_MENU_CALL_TIMEOUT_MS = 3000
+
+  function contextMenuCall(api, method, ...args) {
+    return new Promise((resolve, reject) => {
+      let settled = false
+      let timer = null
+      const finish = error => {
+        if (settled) return
+        settled = true
+        if (timer) clearTimeout(timer)
+        error ? reject(error) : resolve()
+      }
+      const callback = () => {
+        const lastError = api.runtime && api.runtime.lastError
+        finish(lastError ? Object.assign(new Error(lastError.message || String(lastError)), { code: "context_menu_failed" }) : null)
+      }
+      try {
+        const result = api.contextMenus[method](...args, callback)
+        if (result && typeof result.then === "function") result.then(() => finish(null), finish)
+      } catch (error) {
+        finish(error)
+        return
+      }
+      if (!settled) timer = setTimeout(() => finish(null), CONTEXT_MENU_CALL_TIMEOUT_MS)
+    })
+  }
+
+  // The signature the context menu was last built from, so an unchanged
+  // library does not rebuild it on every toolbar click.
+  let contextMenuSignature = null
+  // Builds run one after another: removeAll racing a create would leave a
+  // duplicate id behind and fail the rest of the build.
+  let contextMenuBuild = Promise.resolve()
+
   // The page context menu, as the settings ask for it. Settings that could not
   // be read leave the menu as it is rather than add or remove it on a guess.
-  async function syncContextMenus(api, settings) {
-    if (!api.contextMenus || !settings) return
-    await call(api.contextMenus, "removeAll").catch(() => {})
-    if (settings["disable-context-menus"] === "true") return
-    await call(api.contextMenus, "create", { id: "SaveCurrentPageToTabSpace", title: "Save Current Page", contexts: ["page"] })
-    await call(api.contextMenus, "create", { id: "SaveAllPagesToTabSpace", title: "Save All Pages", contexts: ["page"] })
+  // `settings` may be a function, read when the build's turn comes, so a build
+  // queued earlier cannot put back what a settings change just took away.
+  function syncContextMenus(api, settings, sessions, options = {}) {
+    if (!api.contextMenus || !settings) return Promise.resolve()
+    const build = contextMenuBuild.then(async () => {
+      let current = settings
+      if (typeof settings === "function") current = await settings()
+      if (!current) return
+      let listed = sessions
+      if (listed === undefined) listed = await cachedMenuSessions(api)
+      const destinations = contextMenuDestinations(api, listed)
+      const disabled = current["disable-context-menus"] === "true"
+      const signature = JSON.stringify({ disabled, destinations })
+      if (options.onlyIfChanged && signature === contextMenuSignature) return
+      contextMenuSignature = signature
+      await contextMenuCall(api, "removeAll").catch(() => {})
+      if (disabled) return
+      const create = item => contextMenuCall(api, "create", item)
+      await create({ id: CONTEXT_SAVE_PAGE, title: message(api, "contextSaveCurrentPage"), contexts: ["page"] })
+      await create({ id: CONTEXT_SAVE_ALL, title: message(api, "contextSaveAllPages"), contexts: ["page"] })
+      await create({ id: CONTEXT_SAVE_LINK, title: message(api, "contextSaveLink"), contexts: ["link"] })
+      const { favorites, recent } = destinations
+      if (favorites.length + recent.length === 0) return
+      for (const [parentId, titleKey, contexts] of [
+        [CONTEXT_SAVE_PAGE_TO, "contextSavePageTo", ["page"]],
+        [CONTEXT_SAVE_ALL_TO, "contextSaveAllPagesTo", ["page"]],
+        [CONTEXT_SAVE_LINK_TO, "contextSaveLinkTo", ["link"]]
+      ]) {
+        await create({ id: parentId, title: message(api, titleKey), contexts })
+        // Favorites, a separator, then recent sessions. No section headers:
+        // Safari ignores `enabled: false`, so a header was drawn and picked
+        // like any session.
+        const sections = [favorites, recent].filter(section => section.length > 0)
+        for (const [index, section] of sections.entries()) {
+          if (index > 0) await create({ id: `${parentId}:separator-${index}`, parentId, type: "separator", contexts })
+          for (const destination of section) {
+            await create({ id: `${parentId}:${destination.uuid}`, parentId, title: destination.title, contexts })
+          }
+        }
+      }
+    })
+    contextMenuBuild = build.catch(error => {
+      contextMenuSignature = null
+      console.warn("[safari-menu] context menu build failed:", error)
+    })
+    return contextMenuBuild
+  }
+
+  // Settings as last read, however old: this runs beside the toolbar menu,
+  // whose native handler is busy until it closes, so it never asks the bridge
+  // for them. A settings change rebuilds the menu on its own path.
+  async function lastReadSettings(context) {
+    try {
+      const stored = await call(context.api.storage.local, "get", [SETTINGS_CACHE_KEY])
+      if (stored && stored[SETTINGS_CACHE_KEY]) return stored[SETTINGS_CACHE_KEY]
+    } catch (_) {}
+    return null
+  }
+
+  function refreshContextMenusIfChanged(context, sessions) {
+    return syncContextMenus(context.api, () => lastReadSettings(context), sessions, { onlyIfChanged: true })
+  }
+
+  // Reads the library again and rebuilds the menu if its list changed. A burst
+  // of changes (a sync import, a multi-window save) costs one read.
+  let contextRefreshTimer = null
+  function scheduleContextMenuRefresh(context, delayMs = CONTEXT_REFRESH_DELAY_MS) {
+    if (!context.api.contextMenus) return
+    if (contextRefreshTimer) clearTimeout(contextRefreshTimer)
+    contextRefreshTimer = setTimeout(() => {
+      contextRefreshTimer = null
+      refreshContextMenuSessions(context).catch(() => {})
+    }, delayMs)
+  }
+
+  async function refreshContextMenuSessions(context) {
+    const sessions = await fetchMenuSessions(context.client)
+    await call(context.api.storage.local, "set", { [MENU_SESSIONS_CACHE_KEY]: sessions }).catch(() => {})
+    await refreshContextMenusIfChanged(context, sessions)
+  }
+
+  function isStaleDestination(error) {
+    return !!error && ["session_not_found", "session_in_trash"].includes(error.code)
+  }
+
+  // A context-menu pick. The destination is from a list built ahead of time;
+  // one that is gone by now gets a new session rather than a lost save.
+  async function performContextMenuClick(info, context) {
+    const { controller } = context
+    const id = String(info && info.menuItemId || "")
+    const destinationOf = parentId => id.startsWith(`${parentId}:`) ? id.slice(parentId.length + 1) : null
+    const pageDestination = destinationOf(CONTEXT_SAVE_PAGE_TO)
+    const allDestination = destinationOf(CONTEXT_SAVE_ALL_TO)
+    const linkDestination = destinationOf(CONTEXT_SAVE_LINK_TO)
+    // Separators share the prefix but name no session.
+    if ([pageDestination, allDestination, linkDestination].some(value =>
+      value !== null && /^separator-/.test(value))) return null
+    let save
+    if (id === CONTEXT_SAVE_PAGE || id === CONTEXT_SAVE_ALL) {
+      save = destination => performCommand(id, { destinationSessionUuid: destination }, context)
+    } else if (pageDestination) {
+      save = destination => performCommand(CONTEXT_SAVE_PAGE, { destinationSessionUuid: destination }, context)
+    } else if (allDestination) {
+      save = destination => performCommand(CONTEXT_SAVE_ALL, { destinationSessionUuid: destination }, context)
+    } else if (id === CONTEXT_SAVE_LINK || linkDestination) {
+      const url = info.linkUrl
+      const title = typeof info.linkText === "string" && info.linkText.trim() ? info.linkText.trim() : url
+      save = async destination => controller.saveSites([{ title, url }], {
+        destinationSessionUuid: destination,
+        openDashboardAfterSave: opensDashboardAfterSave(await cachedSettings(context).catch(() => null))
+      })
+    } else {
+      return null
+    }
+    const destination = pageDestination || allDestination || linkDestination || ""
+    trace("context-menu", destination ? `${id.split(":")[0]} existing` : id)
+    let result
+    try {
+      result = await save(destination)
+    } catch (error) {
+      if (!destination || !isStaleDestination(error)) throw error
+      trace("context-menu-stale", error.code)
+      result = await save("")
+    }
+    scheduleContextMenuRefresh(context, 0)
+    return result
   }
 
   function install(context) {
@@ -671,12 +902,17 @@
     }
     if (api.contextMenus) {
       settingsAtStartup.then(settings => syncContextMenus(api, settings)).catch(() => {})
+      // Before the toolbar menu has ever drawn, there is no slice to list; read
+      // one once. Later starts reuse the cache rather than ask on every wake.
+      call(api.storage.local, "get", [MENU_SESSIONS_CACHE_KEY]).then(stored => {
+        if (!stored || !Array.isArray(stored[MENU_SESSIONS_CACHE_KEY])) scheduleContextMenuRefresh(context)
+      }).catch(() => {})
       if (api.contextMenus.onClicked) {
-        api.contextMenus.onClicked.addListener(info => {
-          if (["SaveCurrentPageToTabSpace", "SaveAllPagesToTabSpace"].includes(info.menuItemId)) {
-            performCommand(info.menuItemId, {}, context).catch(() => {})
-          }
-        })
+        // Returned, so Safari keeps the background page alive until the save
+        // has crossed the bridge.
+        api.contextMenus.onClicked.addListener(info => performContextMenuClick(info, context).catch(error => {
+          console.warn("[safari-menu] context menu action failed:", error)
+        }))
       }
     }
     if (api.webNavigation && api.webNavigation.onBeforeNavigate) {
@@ -718,6 +954,9 @@
     isTransportError,
     perform,
     performCommand,
+    performContextMenuClick,
+    scheduleContextMenuRefresh,
+    contextMenuDestinations,
     probe,
     requestWithFallback,
     resetTransportState,

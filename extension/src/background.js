@@ -2046,6 +2046,43 @@
       }
     }
 
+    // Addresses that are not open in a tab — a link from the page context
+    // menu — saved as a new session or added to an existing one.
+    async function saveSites(sites, options = {}) {
+      const normalized = (sites || [])
+        .filter(site => site && isSavableUrl(site.url))
+        .map(site => ({ title: site.title || site.url, url: site.url }))
+      if (normalized.length === 0) {
+        throw new BridgeError("no_web_tabs", "There are no web pages to save.")
+      }
+      const destinationSessionUuid = typeof options.destinationSessionUuid === "string"
+        ? options.destinationSessionUuid
+        : ""
+      const result = destinationSessionUuid
+        ? await client.request("sessions.appendTo", { uuid: destinationSessionUuid, sites: normalized })
+        : await client.request("sessions.append", {
+            sessions: [{ timestamp: Math.floor(Date.now() / 1000), title: "", sites: normalized, tags: [] }]
+          })
+      await notifyDashboards(result && result.revision).catch(() => {})
+      const postSaveErrors = []
+      let openedDashboard = false
+      if (options.openDashboardAfterSave) {
+        try {
+          await openDashboard()
+          openedDashboard = true
+        } catch (error) {
+          postSaveErrors.push({ action: "openDashboard", error: serializeError(error) })
+        }
+      }
+      return {
+        savedCount: normalized.length,
+        appendedToExisting: destinationSessionUuid.length > 0,
+        result,
+        openedDashboard,
+        postSaveErrors
+      }
+    }
+
     async function saveTabIds(tabIds, options = {}) {
       const wanted = new Set((tabIds || []).filter(Number.isInteger))
       const tabs = await browserApi.queryTabs({ currentWindow: true })
@@ -2273,6 +2310,7 @@
       listSwitcherTabs,
       listPopupSessions,
       saveTabIds,
+      saveSites,
       saveCurrentTab,
       restoreSessions,
       restoreWindows,
@@ -2486,6 +2524,10 @@
       // background context slept.
       if (event.event === "sessions.changed") {
         notifyDashboards(event.revision).catch(() => {})
+        // The page context menu lists sessions to add to; keep it current.
+        if (BUILD_TARGET === "safari" && root.TabSpaceSafariMenu) {
+          root.TabSpaceSafariMenu.scheduleContextMenuRefresh({ api: extensionApi, controller, client })
+        }
         return
       }
       sendDashboardEvent(api, event).catch(() => {})

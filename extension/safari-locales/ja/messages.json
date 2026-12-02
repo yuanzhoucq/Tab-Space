@@ -1,0 +1,30 @@
+{
+  "contextSaveCurrentPage": {
+    "message": "現在のページを保存",
+    "description": "Page context menu: save the current page as a new session."
+  },
+  "contextSaveAllPages": {
+    "message": "すべてのページを保存",
+    "description": "Page context menu: save every page in the window as a new session."
+  },
+  "contextSaveLink": {
+    "message": "リンクを保存",
+    "description": "Link context menu: save the link as a new session without opening it."
+  },
+  "contextSavePageTo": {
+    "message": "現在のページの保存先",
+    "description": "Page context menu: submenu listing sessions to save the current page to."
+  },
+  "contextSaveAllPagesTo": {
+    "message": "すべてのページの保存先",
+    "description": "Page context menu: submenu listing sessions to save every page in the window to."
+  },
+  "contextSaveLinkTo": {
+    "message": "リンクの保存先",
+    "description": "Link context menu: submenu listing sessions to save the link to."
+  },
+  "contextUntitledSession": {
+    "message": "無題のセッション",
+    "description": "Name shown for a session with no title or page titles."
+  }
+}

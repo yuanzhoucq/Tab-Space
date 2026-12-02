@@ -817,7 +817,10 @@ test("settings changed in the menu drop the cached copy and rebuild the page con
     nativeResponder = null
   }
   assert.equal(stored[menu.SETTINGS_CACHE_KEY]["disable-context-menus"], "true")
-  assert.deepEqual(contextMenuCalls, ["removeAll"])
+  // The menu's own library refresh may rebuild first; the last word is the
+  // settings change, and it leaves no item behind.
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(contextMenuCalls.at(-1), "removeAll")
 
   // A menu that changed nothing leaves the cache and the context menu alone.
   contextMenuCalls.length = 0
@@ -861,4 +864,183 @@ test("restoreWindows opens each list as a window of its own, in order", async ()
     { url: ["https://a.test", "https://b.test"], focused: true },
     { url: ["https://c.test"], focused: true }
   ])
+})
+
+function contextMenuApi(stored = {}) {
+  const items = []
+  return {
+    items,
+    tabs: { query: async () => [{ id: 7, url: "https://a.test", active: true }] },
+    i18n: { getMessage: key => ({ contextSaveLink: "保存链接" })[key] || "" },
+    contextMenus: {
+      removeAll: async () => { items.length = 0 },
+      create: async item => {
+        if (items.some(existing => existing.id === item.id)) throw new Error(`duplicate ${item.id}`)
+        items.push(item)
+      }
+    },
+    storage: { local: memoryLocal(stored) }
+  }
+}
+
+const tagged = (uuid, title, tags = []) => ({ uuid, title, sites: [{ title: `${uuid} page`, url: "https://x.test" }], tags: tags.map(name => ({ name })) })
+
+test("the page context menu lists favorites, then recent sessions, never Trash", async () => {
+  const api = contextMenuApi()
+  const sessions = [
+    tagged("r1", "Research"),
+    tagged("t1", "Gone", ["@Trash"]),
+    tagged("f1", "Reading", ["@Favorite"]),
+    tagged("r2", ""),
+    ...Array.from({ length: 12 }, (_, index) => tagged(`n${index}`, "x".repeat(80)))
+  ]
+  await menu.syncContextMenus(api, { "disable-context-menus": "" }, sessions)
+  const ids = api.items.map(item => item.id)
+  assert.deepEqual(ids.slice(0, 3), ["SaveCurrentPageToTabSpace", "SaveAllPagesToTabSpace", "SaveLinkToTabSpace"])
+  // Localized where a translation exists, English otherwise.
+  assert.equal(api.items[2].title, "保存链接")
+  assert.equal(api.items[0].title, "Save Current Page")
+  assert.deepEqual(api.items[2].contexts, ["link"])
+  const pageChildren = api.items.filter(item => item.parentId === "SaveCurrentPageToTabSpaceSession")
+  assert.deepEqual(pageChildren.slice(0, 4).map(item => item.id.split(":")[1]), ["f1", "separator-1", "r1", "r2"])
+  // Ten recent sessions after the favorites; the untitled one is named by its first page.
+  assert.equal(pageChildren.filter(item => item.type !== "separator").length, 11)
+  assert.equal(pageChildren[3].title, "r2 page")
+  // Save All Pages To lists the same sessions, on pages only.
+  const allChildren = api.items.filter(item => item.parentId === "SaveAllPagesToTabSpaceSession")
+  assert.deepEqual(allChildren.map(item => item.id.split(":")[1]), pageChildren.map(item => item.id.split(":")[1]))
+  assert.ok(allChildren.every(item => item.contexts[0] === "page"))
+  assert.deepEqual(api.items.filter(item => !item.parentId).map(item => item.id), [
+    "SaveCurrentPageToTabSpace", "SaveAllPagesToTabSpace", "SaveLinkToTabSpace",
+    "SaveCurrentPageToTabSpaceSession", "SaveAllPagesToTabSpaceSession", "SaveLinkToTabSpaceSession"
+  ])
+  assert.ok(pageChildren.at(-1).title.length <= 60)
+  assert.equal(ids.includes("SaveCurrentPageToTabSpaceSession:t1"), false)
+  assert.ok(api.items.filter(item => item.parentId === "SaveLinkToTabSpaceSession").every(item => item.contexts[0] === "link"))
+
+  // No library yet: only the one-click items.
+  const empty = contextMenuApi()
+  await menu.syncContextMenus(empty, { "disable-context-menus": "" }, [])
+  assert.equal(empty.items.length, 3)
+  // Disabled: nothing.
+  await menu.syncContextMenus(empty, { "disable-context-menus": "true" }, sessions)
+  assert.equal(empty.items.length, 0)
+})
+
+test("overlapping context-menu builds never create an item twice", async () => {
+  const api = contextMenuApi()
+  const sessions = [tagged("r1", "A"), tagged("r2", "B")]
+  await Promise.all([
+    menu.syncContextMenus(api, {}, sessions),
+    menu.syncContextMenus(api, {}, sessions.slice(1)),
+    menu.syncContextMenus(api, {}, sessions)
+  ])
+  assert.equal(new Set(api.items.map(item => item.id)).size, api.items.length)
+  assert.ok(api.items.some(item => item.id === "SaveCurrentPageToTabSpaceSession:r1"))
+})
+
+test("context-menu saves reach the chosen session, and a stale one becomes a new session", async () => {
+  const stored = {
+    [menu.SETTINGS_CACHE_KEY]: { [menu.OPEN_DASHBOARD_AFTER_SAVE]: "false" },
+    [menu.SETTINGS_CACHED_AT_KEY]: Date.now()
+  }
+  const pageSaves = []
+  const linkSaves = []
+  const controller = {
+    saveTabIds: async (ids, options) => { pageSaves.push({ ids, options }); return {} },
+    saveSites: async (sites, options) => {
+      linkSaves.push({ sites, options })
+      if (options.destinationSessionUuid === "gone") throw Object.assign(new Error("gone"), { code: "session_not_found" })
+      return {}
+    }
+  }
+  const client = { request: async () => ({ sessions: [] }) }
+  const context = { api: contextMenuApi(stored), client, controller }
+
+  await menu.performContextMenuClick({ menuItemId: "SaveCurrentPageToTabSpaceSession:s-1" }, context)
+  assert.deepEqual(pageSaves[0].ids, [7])
+  assert.equal(pageSaves[0].options.destinationSessionUuid, "s-1")
+  assert.equal(pageSaves[0].options.openDashboardAfterSave, false)
+  await menu.performContextMenuClick({ menuItemId: "SaveCurrentPageToTabSpace" }, context)
+  assert.equal(pageSaves[1].options.destinationSessionUuid, "")
+  await menu.performContextMenuClick({ menuItemId: "SaveAllPagesToTabSpaceSession:s-2" }, context)
+  assert.equal(pageSaves[2].options.destinationSessionUuid, "s-2")
+  assert.equal(pageSaves[2].options.closeTabsAfterSave, true)
+  // A separator that reaches the listener saves nothing.
+  assert.equal(await menu.performContextMenuClick({ menuItemId: "SaveAllPagesToTabSpaceSession:separator-1" }, context), null)
+  assert.equal(pageSaves.length, 3)
+
+  await menu.performContextMenuClick({ menuItemId: "SaveLinkToTabSpace", linkUrl: "https://b.test/", linkText: " B " }, context)
+  assert.deepEqual(linkSaves[0].sites, [{ title: "B", url: "https://b.test/" }])
+  assert.equal(linkSaves[0].options.destinationSessionUuid, "")
+  assert.equal(linkSaves[0].options.openDashboardAfterSave, false)
+
+  await menu.performContextMenuClick({ menuItemId: "SaveLinkToTabSpaceSession:gone", linkUrl: "https://c.test/" }, context)
+  assert.deepEqual(linkSaves.slice(1).map(save => save.options.destinationSessionUuid), ["gone", ""])
+  assert.deepEqual(linkSaves[2].sites, [{ title: "https://c.test/", url: "https://c.test/" }])
+
+  // Any other failure is not retried.
+  controller.saveSites = async () => { throw Object.assign(new Error("limit"), { code: "session_limit_reached" }) }
+  await assert.rejects(menu.performContextMenuClick({ menuItemId: "SaveLinkToTabSpaceSession:s-1", linkUrl: "https://c.test/" }, context),
+    error => error.code === "session_limit_reached")
+  assert.equal(await menu.performContextMenuClick({ menuItemId: "SomethingElse" }, context), null)
+})
+
+test("the toolbar menu's fresh slice rebuilds the context menu only when its list changed", async () => {
+  // A refresh scheduled by an earlier test runs first; the last build is shared.
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const stored = {
+    [menu.SETTINGS_CACHE_KEY]: { "disable-context-menus": "" },
+    [menu.SETTINGS_CACHED_AT_KEY]: Date.now()
+  }
+  const api = contextMenuApi(stored)
+  let removeAlls = 0
+  const removeAll = api.contextMenus.removeAll
+  api.contextMenus.removeAll = async () => { removeAlls += 1; return removeAll() }
+  let sessions = [tagged("r1", "A")]
+  const client = { request: async () => ({ sessions }) }
+  await menu.menuSessions({ api, client })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(removeAlls, 1)
+  assert.ok(api.items.some(item => item.id === "SaveLinkToTabSpaceSession:r1"))
+  await menu.menuSessions({ api, client })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(removeAlls, 1)
+  sessions = [tagged("r1", "Renamed")]
+  await menu.menuSessions({ api, client })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(removeAlls, 2)
+  assert.equal(api.items.find(item => item.id === "SaveLinkToTabSpaceSession:r1").title, "Renamed")
+})
+
+test("each context-menu item waits for Safari to register the one before it", async () => {
+  // Safari returns the id at once and registers the item later; a child whose
+  // parent is not registered yet is refused, as Safari logs it.
+  const registered = new Set()
+  const errors = []
+  const runtime = { lastError: undefined }
+  const api = {
+    runtime,
+    contextMenus: {
+      removeAll: callback => { setTimeout(() => { registered.clear(); callback() }, 1) },
+      create: (item, callback) => {
+        setTimeout(() => {
+          if (item.parentId && !registered.has(item.parentId)) {
+            errors.push(item.id)
+            runtime.lastError = { message: "Invalid call to menus.create(). Parent menu item not found." }
+          } else {
+            registered.add(item.id)
+          }
+          callback()
+          runtime.lastError = undefined
+        }, 1)
+        return item.id
+      }
+    },
+    storage: { local: memoryLocal({}) }
+  }
+  await menu.syncContextMenus(api, {}, [tagged("f1", "A", ["@Favorite"]), tagged("r1", "B")])
+  assert.deepEqual(errors, [])
+  assert.ok(registered.has("SaveLinkToTabSpaceSession:r1"))
+  assert.ok(registered.has("SaveCurrentPageToTabSpaceSession:separator-1"))
 })

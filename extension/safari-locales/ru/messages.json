@@ -1,0 +1,30 @@
+{
+  "contextSaveCurrentPage": {
+    "message": "Сохранить текущую страницу",
+    "description": "Page context menu: save the current page as a new session."
+  },
+  "contextSaveAllPages": {
+    "message": "Сохранить все страницы",
+    "description": "Page context menu: save every page in the window as a new session."
+  },
+  "contextSaveLink": {
+    "message": "Сохранить ссылку",
+    "description": "Link context menu: save the link as a new session without opening it."
+  },
+  "contextSavePageTo": {
+    "message": "Сохранить текущую страницу в",
+    "description": "Page context menu: submenu listing sessions to save the current page to."
+  },
+  "contextSaveAllPagesTo": {
+    "message": "Сохранить все страницы в",
+    "description": "Page context menu: submenu listing sessions to save every page in the window to."
+  },
+  "contextSaveLinkTo": {
+    "message": "Сохранить ссылку в",
+    "description": "Link context menu: submenu listing sessions to save the link to."
+  },
+  "contextUntitledSession": {
+    "message": "Сессия без названия",
+    "description": "Name shown for a session with no title or page titles."
+  }
+}
