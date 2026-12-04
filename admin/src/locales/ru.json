@@ -20,6 +20,8 @@
   "editPrompt": "Редактировать сессию",
   "mergePrompt": "Объеденить с сессией…",
   "topPrompt": "Переместить вверх",
+  "pinSession": "Закрепить",
+  "unpinSession": "Открепить",
   "whatsNew": "Что <strong style='color: salmon'>Нового</strong>",
   "more": "Ещё",
   "export": "Экспортировать",

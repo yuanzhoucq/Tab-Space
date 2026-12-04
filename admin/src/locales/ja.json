@@ -19,6 +19,8 @@
   "removeTagPrompt": "クリックでタグを削除",
   "editPrompt": "セッションの編集",
   "topPrompt": "最上部に移動",
+  "pinSession": "ピンで固定",
+  "unpinSession": "ピンを外す",
   "mergePrompt": "ここに統合したいセッションを入力",
   "whatsNew": "<strong style='color: salmon'>新機能</strong>",
   "more": "その他",

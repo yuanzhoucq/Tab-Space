@@ -105,6 +105,8 @@
   "movePrompt": "Sitzung verschieben",
   "editPrompt": "Sitzung bearbeiten",
   "topPrompt": "Nach oben verschieben",
+  "pinSession": "Anheften",
+  "unpinSession": "Loslösen",
   "mergePrompt": "Mit Sitzung zusammenführen...",
   "shift-shortcuts": "Shortcuts mit Ctrl + Shift aktivieren",
   "remove-site-after-click": "Gespeicherten Tab aus der Sitzung entfernen beim Anklicken",

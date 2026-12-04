@@ -104,6 +104,8 @@
   "movePrompt": "Oturumu taşı",
   "editPrompt": "Oturum düzenle",
   "topPrompt": "Yukarı taşı",
+  "pinSession": "Sabitle",
+  "unpinSession": "Sabitlemeyi kaldır",
   "mergePrompt": "Oturum ile birleştir...",
   "shift-shortcuts": "Kısayolları Ctrl + Shift ile etkinleştir",
   "disable-context-menus": "Bağlam menülerini devre dışı bırak",

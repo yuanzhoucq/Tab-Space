@@ -99,6 +99,8 @@
   "movePrompt": "Flyt session",
   "editPrompt": "Rediger session",
   "topPrompt": "Flyt til toppen",
+  "pinSession": "Fastgør",
+  "unpinSession": "Frigør",
   "mergePrompt": "Flet med session...",
   "whatsNew": "Hvad er <strong style='color: salmon'>Nyt</strong>",
   "ignore-duplicated-tabs": "Gem ikke duplikerede faner (heller ikke i forskellige sessioner)",

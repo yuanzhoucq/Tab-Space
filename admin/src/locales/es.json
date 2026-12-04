@@ -106,6 +106,8 @@
   "movePrompt": "Mover sesión",
   "editPrompt": "Editar sesión",
   "topPrompt": "Mover arriba",
+  "pinSession": "Fijar",
+  "unpinSession": "Dejar de fijar",
   "mergePrompt": "Fusionar con sesión...",
   "disable-context-menus": "Desactivar menús contextuales",
   "remove-site-after-click": "Eliminar pestaña guardada de la sesión al hacer clic",

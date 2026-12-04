@@ -168,6 +168,7 @@
         :list="displaySessions"
         :disabled="hasSearch"
         :supportPointer="false"
+        :move="canDropSession"
         @end="endDragSession"
     >
       <transition-group
@@ -189,6 +190,7 @@
 <script>
   import Velocity from 'velocity-animate'
   import Draggable from 'vuedraggable';
+  import { isPinnedSession } from '../pinned';
   import { mapState, mapGetters } from 'vuex'
 
   import SessionCard from './SessionCard';
@@ -375,6 +377,14 @@
       },
       setHoverId(uuid) {
         this.hoverId=uuid
+      },
+      // A drag stays inside the pinned or the unpinned sessions: crossing
+      // would move it without pinning or unpinning it.
+      canDropSession(event) {
+        const dragged = event.draggedContext && event.draggedContext.element
+        const related = event.relatedContext && event.relatedContext.element
+        if (!dragged || !related) return true
+        return isPinnedSession(dragged) === isPinnedSession(related)
       },
       endDragSession(e) {
         if (e.newIndex !== e.oldIndex) {

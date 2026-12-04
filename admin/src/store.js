@@ -4,6 +4,7 @@ import LangData from './locales'
 import Constants from './constants'
 import { isHandheld } from './device'
 import { archiveEntryMatchesQuery, sessionMatchesQuery } from './search'
+import { isPinnedTagName, pinnedFirst } from './pinned'
 
 Vue.use(Vuex);
 
@@ -288,7 +289,8 @@ const store = new Vuex.Store({
                     // Tags of session in @Trash should not display
                     tags.add("@Trash")
                 } else {
-                    session.tags.forEach(tag => tags.add(tag.name))
+                    // @Pinned is shown by the card's pin, never as a tag.
+                    session.tags.forEach(tag => { if (!isPinnedTagName(tag.name)) tags.add(tag.name) })
                 }
                 
             })
@@ -351,7 +353,9 @@ const store = new Vuex.Store({
             state.bridgeErrorCode = typeof code === "string" ? code : ""
         },
         setSessions(state, newSessions) {
-            state.sessions = newSessions
+            // Every view (and the drag list, which edits this array) shows
+            // pinned sessions first, so the order is set once here.
+            state.sessions = pinnedFirst(newSessions)
             state.initialRefresh = true
         },
         spliceSessions(state, payload) {
@@ -466,7 +470,11 @@ const store = new Vuex.Store({
             state.enhancedFlash = flash
         },
         setSuggestions(state, suggestions) {
-            state.suggestions = Array.isArray(suggestions) ? suggestions : []
+            // Mac builds from before pins treat @Pinned as an ordinary tag, and
+            // one pinned session reads to them as an unused tag to remove.
+            state.suggestions = (Array.isArray(suggestions) ? suggestions : []).filter(suggestion =>
+                !(suggestion && suggestion.type === "orphanTags"
+                    && (suggestion.tagNames || []).some(isPinnedTagName)))
         },
         setShowSuggestionReport(state, show) {
             state.showSuggestionReport = show

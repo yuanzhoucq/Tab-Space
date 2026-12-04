@@ -104,6 +104,8 @@
   "movePrompt": "Sposta sessione",
   "editPrompt": "Modifica sessione",
   "topPrompt": "Sposta in alto",
+  "pinSession": "Fissa",
+  "unpinSession": "Non fissare",
   "mergePrompt": "Unisci con sessione...",
   "shift-shortcuts": "Attiva scorciatoie con Ctrl + Shift",
   "disable-context-menus": "Disattiva menu contestuali",

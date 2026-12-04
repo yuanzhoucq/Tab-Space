@@ -104,6 +104,8 @@
   "movePrompt": "세션 이동",
   "editPrompt": "세션 편집",
   "topPrompt": "맨 위로 이동",
+  "pinSession": "고정",
+  "unpinSession": "고정 해제",
   "mergePrompt": "세션과 병합...",
   "shift-shortcuts": "Ctrl + Shift로 단축키 활성화",
   "disable-context-menus": "컨텍스트 메뉴 비활성화",

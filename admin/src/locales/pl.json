@@ -106,6 +106,8 @@
   "movePrompt": "Przenieś sesję",
   "editPrompt": "Edytuj sesję",
   "topPrompt": "Przenieś na górę",
+  "pinSession": "Przypnij",
+  "unpinSession": "Odepnij",
   "mergePrompt": "Połącz z sesją...",
   "disable-context-menus": "Wyłącz menu kontekstowe",
   "remove-site-after-click": "Usuń zapisaną kartę z sesji po kliknięciu",

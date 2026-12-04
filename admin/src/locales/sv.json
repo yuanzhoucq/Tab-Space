@@ -106,6 +106,8 @@
   "movePrompt": "Flytta session",
   "editPrompt": "Redigera session",
   "topPrompt": "Flytta till toppen",
+  "pinSession": "Nåla fast",
+  "unpinSession": "Lossa",
   "mergePrompt": "Slå ihop med session...",
   "disable-context-menus": "Inaktivera snabbmenyer",
   "remove-site-after-click": "Ta bort sparad flik från sessionen när du klickar",

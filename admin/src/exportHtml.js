@@ -1,5 +1,6 @@
 import TabSpaceIcon from "!!url-loader!./assets/export-logo.png"
 import { faviconUrl } from "./favicon"
+import { isPinnedTagName } from './pinned'
 
 function escapeHtml(value) {
   return String(value == null ? "" : value)
@@ -67,7 +68,7 @@ function renderSite(site) {
 
 function renderSession(session, lang, index) {
   const tags = getTagNames(session)
-  const visibleTags = tags.filter(tag => tag !== "@Favorite")
+  const visibleTags = tags.filter(tag => tag !== "@Favorite" && !isPinnedTagName(tag))
   const fallbackTitle = `${lang && lang.saveAt ? lang.saveAt : "Saved at"} ${formatDate(session.timestamp)}`
   const title = session.title || fallbackTitle
   const favorite = tags.includes("@Favorite")
@@ -92,7 +93,7 @@ function renderSession(session, lang, index) {
 export function buildExportHtml(sessions, lang = {}) {
   const exportedSessions = Array.isArray(sessions) ? sessions : []
   const allTags = Array.from(new Set(exportedSessions.flatMap(getTagNames))).sort()
-  const userTags = allTags.filter(tag => tag !== "@Favorite" && tag !== "@Trash")
+  const userTags = allTags.filter(tag => tag !== "@Favorite" && tag !== "@Trash" && !isPinnedTagName(tag))
   const hasFavorites = allTags.includes("@Favorite")
   const hasTrash = allTags.includes("@Trash")
   const sessionMarkup = exportedSessions.map((session, index) => renderSession(session, lang, index)).join("\n")

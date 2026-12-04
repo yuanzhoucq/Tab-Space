@@ -2762,7 +2762,7 @@ test('cycles through expanded, titles-only and compact session views', async ({ 
   await expect(researchRow.getByTestId('edit-session')).toHaveCount(0)
   await expect(researchRow.getByTestId('add-tag')).toHaveCount(1)
   await expect(researchRow.getByTestId('toggle-favorite')).toHaveCount(1)
-  await expect(researchRow.getByTestId('pin-session')).toHaveCount(1)
+  await expect(researchRow.getByTestId('move-session-to-top')).toHaveCount(1)
 
   const firstTab = researchRow.getByTestId('visible-site').first()
   await firstTab.hover()
@@ -2806,7 +2806,7 @@ test('cycles through expanded, titles-only and compact session views', async ({ 
     })
     observer.observe(card, { attributes: true, attributeFilter: ['class'], subtree: true })
   })
-  await readingRow.getByTestId('pin-session').click()
+  await readingRow.getByTestId('move-session-to-top').click()
   await expect.poll(() => lastBridgeCommand(page, 'UpSession')).toMatchObject({
     payload: { bookmarks: [{ uuid: 'session-reading' }] }
   })
@@ -3249,7 +3249,7 @@ test('restores, favorites, reorders, trashes and permanently deletes sessions', 
 
   const reading = page.getByTestId('session-session-reading')
   await reading.hover()
-  await reading.getByTestId('pin-session').click()
+  await reading.getByTestId('move-session-to-top').click()
   await expect(page.locator('.session').first()).toHaveAttribute('id', 'session-reading')
   await expect.poll(() => lastBridgeCommand(page, 'UpSession')).toMatchObject({
     payload: { bookmarks: [{ uuid: 'session-reading' }] }
@@ -3273,6 +3273,100 @@ test('restores, favorites, reorders, trashes and permanently deletes sessions', 
   await expect.poll(() => lastBridgeCommand(page, 'DeleteSession')).toMatchObject({
     payload: { bookmarks: [{ uuid: 'session-research' }] }
   })
+})
+
+test('pins a session above the others and never shows @Pinned as a tag', async ({ page }) => {
+  await openDashboard(page, { initialSessions: sessions })
+  const research = page.getByTestId('session-session-research')
+  const reading = page.getByTestId('session-session-reading')
+
+  await reading.hover()
+  await reading.getByTestId('toggle-pin').click()
+  // The tag goes first: an update carries the card's old order.
+  await expect.poll(() => lastBridgeCommand(page, 'UpSession')).toMatchObject({
+    payload: { bookmarks: [{ uuid: 'session-reading' }] }
+  })
+  const commands = await page.evaluate(() => window.__tabspaceBridgeCommands.map(command => command.name))
+  expect(commands.lastIndexOf('UpdateSession')).toBeLessThan(commands.lastIndexOf('UpSession'))
+  await expect.poll(() => lastBridgeCommand(page, 'UpdateSession')).toMatchObject({
+    payload: { bookmarks: [{ uuid: 'session-reading', tags: [{ name: '@Pinned' }] }] }
+  })
+  await expect(page.locator('.session').first()).toHaveAttribute('id', 'session-reading')
+  await expect(reading.locator('.tag', { hasText: '@Pinned' })).toHaveCount(0)
+  await expect(page.getByTestId('filter-@Pinned')).toHaveCount(0)
+  await page.mouse.move(0, 0)
+  await expect(reading.getByTestId('toggle-pin')).toHaveAttribute('aria-pressed', 'true')
+  await expect(research.getByTestId('toggle-pin')).toHaveCount(0)
+
+  // Moving an unpinned session to the top keeps it below the pinned one.
+  await research.hover()
+  await research.getByTestId('move-session-to-top').click()
+  await expect.poll(() => lastBridgeCommand(page, 'UpSession')).toMatchObject({
+    payload: { bookmarks: [{ uuid: 'session-research' }] }
+  })
+  await expect(page.locator('.session').first()).toHaveAttribute('id', 'session-reading')
+
+  await reading.hover()
+  await reading.getByTestId('toggle-pin').click()
+  await expect.poll(() => lastBridgeCommand(page, 'UpdateSession')).toMatchObject({
+    payload: { bookmarks: [{ uuid: 'session-reading', tags: [] }] }
+  })
+  await expect(page.locator('.session').first()).toHaveAttribute('id', 'session-research')
+})
+
+test('lists pinned sessions first in every view but Trash', async ({ page }) => {
+  const session = (uuid, tags) => ({
+    uuid,
+    title: uuid,
+    timestamp: 1767225600000,
+    comment: '',
+    sites: [{ title: `${uuid} page`, url: `https://example.com/${uuid}` }],
+    tags: tags.map(name => ({ name }))
+  })
+  await openDashboard(page, {
+    initialSessions: [
+      session('plain', ['Work']),
+      session('binned', ['@Trash']),
+      session('pinned', ['Work', '@pinned']),
+      session('pinned-binned', ['@Pinned', '@Trash'])
+    ],
+    expectedSessionCount: 2
+  })
+  const ids = () => page.locator('.session').evaluateAll(cards => cards.map(card => card.id))
+  await expect.poll(ids).toEqual(['pinned', 'plain'])
+  await page.getByTestId('filter-Work').click()
+  await expect.poll(ids).toEqual(['pinned', 'plain'])
+  await page.getByTestId('filter-@Trash').click()
+  await expect.poll(ids).toEqual(['binned', 'pinned-binned'])
+  await expect(page.getByTestId('session-pinned-binned').getByTestId('toggle-pin')).toHaveCount(0)
+})
+
+test('drops unused-tag suggestions about @Pinned from older Mac builds', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: sessions,
+    nativeProtocolVersion: '2',
+    subscriptionStatus: 'active',
+    entitlementTier: 'pro',
+    suggestions: [{
+      id: 'orphan-pinned',
+      type: 'orphanTags',
+      sessionUuids: ['session-reading'],
+      tagNames: ['@Pinned'],
+      confidence: 1,
+      impact: 1
+    }, {
+      id: 'orphan-personal',
+      type: 'orphanTags',
+      sessionUuids: ['session-reading'],
+      tagNames: ['Personal'],
+      confidence: 1,
+      impact: 1
+    }]
+  })
+
+  const organize = page.getByTestId('organize-library')
+  await expect(organize).toBeVisible()
+  await expect(organize.getByTestId('organize-suggestion-count')).toHaveText('1')
 })
 
 test('refreshes sessions after a native remote-change notification', async ({ page }) => {

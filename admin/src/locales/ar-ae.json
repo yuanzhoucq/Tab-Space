@@ -19,6 +19,8 @@
   "removeTagPrompt": "انقر لإزالة العلامة",
   "editPrompt": "تحرير الجلسة",
   "topPrompt": "تحريك إلى أعلى",
+  "pinSession": "تثبيت",
+  "unpinSession": "إلغاء التثبيت",
   "mergePrompt": "دمج مع الجلسة …",
   "whatsNew": "ما <strong style='color: salmon'>الجديد</strong>",
   "more": "المزيد",

@@ -19,6 +19,8 @@
   "removeTagPrompt": "Klik om de tag te verwijderen",
   "editPrompt": "Bewerk sessie",
   "topPrompt": "Verplaats naar boven",
+  "pinSession": "Zet vast",
+  "unpinSession": "Maak los",
   "mergePrompt": "Voeg samen met sessie...",
   "whatsNew": "Wat is <strong style='color: salmon'>Nieuw</strong>",
   "more": "Meer",

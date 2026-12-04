@@ -345,6 +345,15 @@
           </ul>
         </div>
       </div>
+      <button type="button" class="tag-btn pin-toggle" data-testid="toggle-pin"
+              v-if="activeTag !== '@Trash' && !hasSearch && !isEditingSession(session) && (showTagBtns || isPinned(session))"
+              :class="{ 'pinned': isPinned(session) }"
+              :aria-pressed="isPinned(session) ? 'true' : 'false'"
+              :aria-label="isPinned(session) ? lang.unpinSession : lang.pinSession"
+              :title="isPinned(session) ? lang.unpinSession : lang.pinSession"
+              @click="() => togglePin(session)">
+        <pin-icon :filled="isPinned(session)"></pin-icon>
+      </button>
       <button type="button" class="tag-btn" data-testid="toggle-favorite" v-if="!hasSearch && !isEditingSession(session) && (showTagBtns || isFavorite(session))"
               :aria-label="lang.favorite || 'Favorite'" @click="() => toggleFavorite(session)">
         <v-icon name="star" :stroke-width="1.5"
@@ -363,7 +372,7 @@
         @click="startSessionEdit(session)">
           <v-icon name="edit" :stroke-width="1.5"></v-icon>
         </button>
-        <button type="button" class="tag-btn" data-testid="pin-session" :aria-label="lang.topPrompt"
+        <button type="button" class="tag-btn" data-testid="move-session-to-top" :aria-label="lang.topPrompt"
         @click.stop.prevent="() => upSession(session)">
           <v-icon name="arrow-up-circle" :stroke-width="1.5"></v-icon>
         </button>
@@ -394,6 +403,8 @@
   import ExportDropdown from './ExportDropdown';
   import { faviconUrl } from '../favicon';
   import { highlightedTextParts, matchingSiteEntries } from '../search';
+  import { isPinnedSession, isPinnedTagName, withPin } from '../pinned';
+  import PinIcon from './PinIcon';
 
   // Bulk-move target that stands for a session the move creates. Stored
   // session uuids never take this form.
@@ -403,7 +414,8 @@
     name: "SessionCard",
     components: {
       Draggable,
-      ExportDropdown
+      ExportDropdown,
+      PinIcon
     },
     props: ["session", "showTagBtns", "embedded", "sessionReorderEnabled", "deferExpandedContent"],
     data() {
@@ -873,8 +885,8 @@
         return this.editingSessionUuid === session.uuid
       },
       visibleTags(session) {
-        // @Favorite is presented by the star button, not as a pill
-        return session.tags.filter(t => t.name !== "@Favorite")
+        // @Favorite and @Pinned are presented by their buttons, not as pills
+        return session.tags.filter(t => t.name !== "@Favorite" && !isPinnedTagName(t.name))
       },
       tagTooltip(tag) {
         if (this.hasSearch || this.isEditingSession(this.session)) return ""
@@ -1045,6 +1057,18 @@
       },
       isFavorite(session) {
         return Boolean(session.tags.find(t => t.name === "@Favorite"))
+      },
+      isPinned(session) {
+        return isPinnedSession(session)
+      },
+      // Pinning also moves the session to the top of the pinned ones; the
+      // tag goes first, since an update carries the card's old order.
+      togglePin(session) {
+        if (isUnsavedSession(session)) return
+        const pinning = !this.isPinned(session)
+        session.tags = withPin(session.tags, pinning)
+        this.updateSession(session)
+        if (pinning) this.bridge.send({ cmd: 'UpSession', bookmarks: [session] })
       },
       toggleFavorite(session) {
         if (this.isFavorite(session)) {
@@ -1297,6 +1321,11 @@
 
   .tag-btn svg {
     transition: opacity 0.6s;
+  }
+
+  /* A filled pin in full text colour outweighs the outline icons beside it. */
+  .pin-toggle.pinned svg {
+    opacity: 0.55;
   }
 
   .tag-btn:hover {

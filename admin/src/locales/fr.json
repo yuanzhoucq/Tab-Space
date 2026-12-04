@@ -19,6 +19,8 @@
   "removeTagPrompt": "Cliquer pour retirer le tag",
   "editPrompt": "Modifier la session",
   "topPrompt": "Déplacer en haut",
+  "pinSession": "Épingler",
+  "unpinSession": "Désépingler",
   "mergePrompt": "Fusionner avec la session...",
   "whatsNew": "Ce qui est <strong style='color: salmon'>Nouveau</strong>",
   "more": "Plus",

@@ -100,6 +100,8 @@
   "movePrompt": "Перемістити сесію",
   "editPrompt": "Редагувати сесію",
   "topPrompt": "Перемістити на початок",
+  "pinSession": "Закріпити",
+  "unpinSession": "Відкріпити",
   "mergePrompt": "Об'єднати з сесією...",
   "recentlySaved": "Нещодавно збережені",
   "favorites": "Обрані",
