@@ -927,6 +927,20 @@ test("the page context menu lists favorites, then recent sessions, never Trash",
   assert.equal(empty.items.length, 0)
 })
 
+test("the page context menu lists pinned sessions first in each section", async () => {
+  const api = contextMenuApi()
+  const sessions = [
+    tagged("r1", "Recent"),
+    tagged("p1", "Pinned", ["@pinned"]),
+    tagged("f1", "Favorite", ["@Favorite"]),
+    tagged("pf", "Pinned favorite", ["@Favorite", "@Pinned"]),
+    tagged("pt", "Pinned in Trash", ["@Pinned", "@Trash"])
+  ]
+  await menu.syncContextMenus(api, {}, sessions)
+  const pageChildren = api.items.filter(item => item.parentId === "SaveCurrentPageToTabSpaceSession")
+  assert.deepEqual(pageChildren.map(item => item.id.split(":")[1]), ["pf", "f1", "separator-1", "p1", "r1"])
+})
+
 test("overlapping context-menu builds never create an item twice", async () => {
   const api = contextMenuApi()
   const sessions = [tagged("r1", "A"), tagged("r2", "B")]

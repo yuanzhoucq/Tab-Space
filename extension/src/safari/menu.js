@@ -654,9 +654,12 @@
 
   // What the submenus list, in order: favorites, then recent sessions, each
   // session once and none in Trash — the toolbar menu's sections, shorter.
+  // Pinned sessions ("@Pinned", a reserved tag) lead both sections.
   function contextMenuDestinations(api, sessions) {
-    const live = (Array.isArray(sessions) ? sessions : []).filter(session =>
+    const unpinnedLast = (Array.isArray(sessions) ? sessions : []).filter(session =>
       session && typeof session.uuid === "string" && session.uuid && !hasTag(session, "@Trash"))
+    const live = unpinnedLast.filter(session => hasTag(session, "@Pinned"))
+      .concat(unpinnedLast.filter(session => !hasTag(session, "@Pinned")))
     const favorites = live.filter(session => hasTag(session, "@Favorite"))
     const recent = live.filter(session => !hasTag(session, "@Favorite")).slice(0, CONTEXT_MENU_RECENT_LIMIT)
     const entry = session => ({ uuid: session.uuid, title: sessionTitle(api, session) })
