@@ -308,7 +308,7 @@
       </div>
       <button type="button" class="tag-btn" data-testid="add-tag" :aria-label="lang.tagPrompt"
               v-if="!hasSearch && !isEditingSession(session) && tagEditorId !== session.uuid" @click="e => addTag(e, session.uuid)">
-        <v-icon name="tag" style="margin-bottom: -4px" :stroke-width="1.5"></v-icon>
+        <v-icon name="tag" :stroke-width="1.5"></v-icon>
       </button>
       <div v-if="tagEditorId === session.uuid" class="tag-autocomplete">
         <input
@@ -1307,6 +1307,7 @@
     font: inherit;
     opacity: 1;
     margin-right: 4px;
+    margin-top: 1px;
     margin-bottom: 5px;
     width: 20px;
     height: 20px;
