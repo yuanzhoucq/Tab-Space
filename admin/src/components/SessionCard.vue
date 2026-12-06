@@ -1324,11 +1324,6 @@
     transition: opacity 0.6s;
   }
 
-  /* A filled pin in full text colour outweighs the outline icons beside it. */
-  .pin-toggle.pinned svg {
-    opacity: 0.55;
-  }
-
   .tag-btn:hover {
     transition: 0.1s;
   }
