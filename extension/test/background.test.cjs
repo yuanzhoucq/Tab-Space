@@ -1919,3 +1919,95 @@ test('a failure to issue a token is not mistaken for an older app', async () => 
     error => error.code === 'credential_store_failed')
   assert.deepEqual(calls, ['bridge.credential'])
 })
+
+test('Safari times a dashboard it opens in a new tab, and never a reused one', async () => {
+  function makeApi(tabs) {
+    const calls = []
+    return {
+      calls,
+      queryTabs: async query => query.active ? [] : tabs,
+      updateTab: async (id, properties) => calls.push(['update', id, properties]),
+      createTab: async properties => { calls.push(['create', properties]); return { windowId: 3 } },
+      dashboardUrl: () => 'https://app.mytab.space/'
+    }
+  }
+  function makeClient(calls, answer = async () => ({ started: true })) {
+    return { request: async (method, params) => { calls.push(['request', method, params]); return answer() } }
+  }
+
+  const fresh = makeApi([])
+  const timed = background.createController({ browserApi: fresh, client: makeClient(fresh.calls), timesDashboardOpens: true })
+  assert.deepEqual(await timed.openDashboard(), { reused: false, windowId: 3 })
+  assert.deepEqual(fresh.calls, [
+    ['request', 'diagnostics.dashboardOpen', { navigationMode: 'new_tab' }],
+    ['create', { url: 'https://app.mytab.space/', active: true }]
+  ])
+
+  const open = makeApi([{ id: 9, url: 'https://app.mytab.space/' }])
+  await background.createController({ browserApi: open, client: makeClient(open.calls), timesDashboardOpens: true })
+    .openDashboard()
+  assert.deepEqual(open.calls, [['update', 9, { active: true }]])
+
+  const companion = makeApi([])
+  await background.createController({ browserApi: companion, client: makeClient(companion.calls) }).openDashboard()
+  assert.deepEqual(companion.calls, [['create', { url: 'https://app.mytab.space/', active: true }]])
+
+  // An app that refuses or never answers does not keep the dashboard closed.
+  const refused = makeApi([])
+  const refusing = makeClient(refused.calls, async () => { throw Object.assign(new Error('old'), { code: 'unsupported_method' }) })
+  await background.createController({ browserApi: refused, client: refusing, timesDashboardOpens: true }).openDashboard()
+  assert.equal(refused.calls.at(-1)[0], 'create')
+
+  const silent = makeApi([])
+  const hanging = makeClient(silent.calls, () => new Promise(() => {}))
+  await background.createController({
+    browserApi: silent, client: hanging, timesDashboardOpens: true, delay: async () => {}
+  }).openDashboard()
+  assert.equal(silent.calls.at(-1)[0], 'create')
+})
+
+test('reports Safari site access when it changes and once a day otherwise', async () => {
+  function makeApi(access) {
+    const storage = {}
+    return {
+      storage,
+      access,
+      hasDashboardAccess: async () => access.dashboard,
+      hasEverySiteAccess: async () => access.everySite,
+      getStorage: async keys => Object.fromEntries(keys.filter(key => key in storage).map(key => [key, storage[key]])),
+      setStorage: async values => Object.assign(storage, values)
+    }
+  }
+  const sent = []
+  const client = { request: async (method, params) => { sent.push([method, params]) } }
+  const day = Date.parse('2026-12-09T10:00:00Z')
+  const api = makeApi({ dashboard: false, everySite: false })
+
+  assert.equal(await background.reportSafariSiteAccess(api, client, day), true)
+  assert.equal(await background.reportSafariSiteAccess(api, client, day + 3_600_000), false)
+  api.access.dashboard = true
+  assert.equal(await background.reportSafariSiteAccess(api, client, day + 3_600_000), true)
+  assert.equal(await background.reportSafariSiteAccess(api, client, day + 86_400_000), true)
+  assert.deepEqual(sent, [
+    ['diagnostics.safariSiteAccess', { dashboard: false, everySite: false }],
+    ['diagnostics.safariSiteAccess', { dashboard: true, everySite: false }],
+    ['diagnostics.safariSiteAccess', { dashboard: true, everySite: false }]
+  ])
+
+  // A browser that cannot say is not reported at all.
+  const unknown = makeApi({ dashboard: null, everySite: true })
+  assert.equal(await background.reportSafariSiteAccess(unknown, client, day), false)
+  assert.equal(sent.length, 3)
+
+  // An app too old for the command is not asked again that day; any other
+  // failure leaves the report to be retried.
+  const old = makeApi({ dashboard: true, everySite: true })
+  const refusing = { request: async () => { throw Object.assign(new Error('old app'), { code: 'unsupported_method' }) } }
+  assert.equal(await background.reportSafariSiteAccess(old, refusing, day), true)
+  assert.equal(await background.reportSafariSiteAccess(old, refusing, day), false)
+
+  const offline = makeApi({ dashboard: true, everySite: true })
+  const down = { request: async () => { throw Object.assign(new Error('down'), { code: 'helper_unavailable' }) } }
+  await assert.rejects(background.reportSafariSiteAccess(offline, down, day))
+  assert.deepEqual(offline.storage, {})
+})

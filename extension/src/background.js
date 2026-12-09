@@ -35,6 +35,9 @@
   const DASHBOARD_ORIGINS = ["https://app.mytab.space"]
   const DASHBOARD_ORIGIN_SUFFIXES = []
   const DASHBOARD_ORIGIN = DASHBOARD_ORIGINS[0]
+  // How long opening a dashboard waits for the app to start timing it.
+  const DASHBOARD_TIMING_WAIT_MS = 250
+  const SITE_ACCESS_REPORT_KEY = "tabspace-safari-site-access-report"
   const STORAGE_KEYS = {
     clientId: "tabspace-client-id",
     authToken: "tabspace-auth-token",
@@ -1330,6 +1333,28 @@
     }
   }
 
+  // Tells the app what Safari lets this extension see. Without the dashboard's
+  // site the page gets no bridge and never asks for its data, and the app uses
+  // this to tell that apart from a dashboard that broke. Sent when the answer
+  // changes and once a day at most otherwise, so most wake-ups send nothing; an
+  // app too old to know the command is not asked again until the next day.
+  // Checking never prompts. Resolves to whether the app was asked.
+  async function reportSafariSiteAccess(api, client, now = Date.now()) {
+    if (!api || typeof api.hasDashboardAccess !== "function") return false
+    const [dashboard, everySite] = await Promise.all([api.hasDashboardAccess(), api.hasEverySiteAccess()])
+    if (typeof dashboard !== "boolean" || typeof everySite !== "boolean") return false
+    const stamp = `${dashboard}/${everySite}/${new Date(now).toISOString().slice(0, 10)}`
+    const stored = await api.getStorage([SITE_ACCESS_REPORT_KEY])
+    if (stored && stored[SITE_ACCESS_REPORT_KEY] === stamp) return false
+    try {
+      await client.request("diagnostics.safariSiteAccess", { dashboard, everySite })
+    } catch (error) {
+      if (!error || error.code !== "unsupported_method") throw error
+    }
+    await api.setStorage({ [SITE_ACCESS_REPORT_KEY]: stamp })
+    return true
+  }
+
   // How the Safari extension pairs: it asks its own app over native messaging,
   // a channel no other extension can reach. A token issued there pairs Safari
   // without touching the one-time code, which a person may be copying for
@@ -1376,6 +1401,13 @@
       hasEverySiteAccess() {
         if (!extensionApi.permissions || !extensionApi.permissions.contains) return Promise.resolve(true)
         return call(extensionApi.permissions, "contains", { origins: ["*://*/*"] })
+      },
+      // Whether the dashboard's own site is allowed, which is what gives the
+      // dashboard its bridge. Null when the browser cannot say.
+      hasDashboardAccess() {
+        if (!extensionApi.permissions || !extensionApi.permissions.contains) return Promise.resolve(null)
+        return call(extensionApi.permissions, "contains", { origins: [`${DASHBOARD_ORIGIN}/*`] })
+          .catch(() => null)
       },
       createTab(properties) { return call(extensionApi.tabs, "create", properties) },
       updateTab(id, properties) { return call(extensionApi.tabs, "update", id, properties) },
@@ -1901,6 +1933,20 @@
     const notifyDashboards = options.notifyDashboards || createDashboardChangeNotifier(browserApi)
     const activations = options.activations || null
     const archive = options.archive || null
+    const timesDashboardOpens = options.timesDashboardOpens === true
+
+    // The app times a dashboard this extension opens in a new tab, from here
+    // to the new page's first request for its data, so an open that never
+    // arrives is counted. A reused dashboard sends no such request and is not
+    // timed. The wait is short and capped: the tab opens either way, and an app
+    // too old to know the command simply refuses it.
+    async function startDashboardOpenTiming() {
+      if (!timesDashboardOpens || !client || typeof client.request !== "function") return
+      const started = Promise.resolve()
+        .then(() => client.request("diagnostics.dashboardOpen", { navigationMode: "new_tab" }))
+        .catch(() => {})
+      await Promise.race([started, delay(DASHBOARD_TIMING_WAIT_MS)])
+    }
 
     function removeOwnTabs(ids) {
       if (archive) archive.suppress(ids)
@@ -2201,6 +2247,7 @@
       // of explicit ports in match patterns.
       const matches = (await browserApi.queryTabs({})).filter(tab => isDashboardUrl(tab.url))
       if (!matches || matches.length === 0) {
+        await startDashboardOpenTiming()
         const created = await browserApi.createTab({ url: browserApi.dashboardUrl() + hash, active: true })
         return withWindow({ reused: false }, created && created.windowId)
       }
@@ -2448,6 +2495,9 @@
       notifyDashboards,
       activations,
       archive,
+      // Only Safari's opens complete in the app; a companion browser's
+      // dashboard is not counted as one.
+      timesDashboardOpens: BUILD_TARGET === "safari",
       browserCommand: (command, data) => {
         if (BUILD_TARGET !== "safari" || !root.TabSpaceSafariMenu) {
           return Promise.reject(new BridgeError("unsupported_command", `Unsupported browser command: ${command}`))
@@ -2719,6 +2769,14 @@
       root.TabSpaceSafariMenu.install({ api: extensionApi, controller, client })
     }
 
+    if (BUILD_TARGET === "safari") {
+      const reportSiteAccess = () => { reportSafariSiteAccess(api, commandClient).catch(() => {}) }
+      reportSiteAccess()
+      const permissions = extensionApi.permissions
+      if (permissions && permissions.onAdded) permissions.onAdded.addListener(reportSiteAccess)
+      if (permissions && permissions.onRemoved) permissions.onRemoved.addListener(reportSiteAccess)
+    }
+
     client.ensureReconnectAlarm()
     // A paired extension must be ready before its popup or dashboard is opened,
     // otherwise the global switcher cannot discover this browser. Every wake-up
@@ -2755,6 +2813,7 @@
     preferredBridgeError,
     isTransportError,
     safariBridgeCredential,
+    reportSafariSiteAccess,
     serializeError,
     install
   }
