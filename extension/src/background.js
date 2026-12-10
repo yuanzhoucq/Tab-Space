@@ -2618,7 +2618,14 @@
           // mean the browser itself lost focus.
           if (!Number.isInteger(windowId) || windowId < 0) return
           const focusedAt = Date.now()
-          api.queryTabs({ active: true, windowId })
+          // Safari counts reading the focused tab as a request for its site:
+          // without every-site access (the state right after Safari 18
+          // migrates the legacy extension) each focus raised "would like to
+          // access <site>" over the page, unasked. Ordering then falls back
+          // to tab activations alone.
+          const allowed = BUILD_TARGET === "safari" ? api.hasEverySiteAccess() : Promise.resolve(true)
+          allowed
+            .then(ok => ok ? api.queryTabs({ active: true, windowId }) : null)
             .then(tabs => { if (tabs && tabs[0]) return activations.record(tabs[0].id, focusedAt) })
             .catch(() => {})
         })

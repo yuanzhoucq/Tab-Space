@@ -100,3 +100,76 @@ test("the Safari background script has no non-ASCII characters outside comments"
     })
   assert.deepEqual(offending, [])
 })
+
+// Safari counts reading a tab as a request for its site. Right after Safari 18
+// migrates the legacy extension it has no site access, and the window-focus
+// handler's read raised "would like to access <site>" over the page, unasked
+// (Tart upgrade E2E, Safari 18.6).
+test("the Safari build reads the focused tab only with every-site access", async () => {
+  await run(process.execPath, ["build.mjs", "safari"], { cwd: extensionRoot })
+  const path = require.resolve(join(extensionRoot, "dist/safari/background.js"))
+  delete require.cache[path]
+  const background = require(path)
+
+  const saved = { browser: globalThis.browser, chrome: globalThis.chrome, WebSocket: globalThis.WebSocket }
+  globalThis.WebSocket = class {
+    constructor() { this.readyState = 0; setTimeout(() => { if (this.onerror) this.onerror() }, 0) }
+    send() {}
+    close() { this.readyState = 3 }
+  }
+  globalThis.chrome = undefined
+  let siteAccess = false
+  const focusListeners = []
+  const onFocus = windowId => focusListeners.forEach(listener => listener(windowId))
+  const focusQueries = []
+  const event = () => ({ addListener: () => {} })
+  globalThis.browser = {
+    runtime: {
+      getManifest: () => ({ version: "1.7.0" }),
+      getURL: file => `safari-web-extension://test/${file}`,
+      sendNativeMessage: async () => { throw new Error("no app") },
+      onMessage: event(), onConnect: event(), onStartup: event(), onInstalled: event()
+    },
+    alarms: { create: () => {}, clear: () => {}, onAlarm: event() },
+    windows: {
+      onCreated: event(),
+      onFocusChanged: { addListener: listener => focusListeners.push(listener) },
+      update: async () => {}
+    },
+    tabs: {
+      query: async query => {
+        if (query && query.active && query.windowId === 7) focusQueries.push(query)
+        return [{ id: 70, windowId: 7, url: "https://example.org/", title: "Example" }]
+      },
+      update: async () => {}, create: async () => {}, remove: async () => {},
+      onActivated: event(), onRemoved: event(), onUpdated: event(), onCreated: event()
+    },
+    permissions: { contains: async () => siteAccess },
+    storage: {
+      local: { get: async () => ({}), set: async () => {}, remove: async () => {} },
+      session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
+      onChanged: event()
+    },
+    contextMenus: { create: () => {}, removeAll: async () => {}, onClicked: event() },
+    webNavigation: { onBeforeNavigate: event() },
+    commands: { onCommand: event() }
+  }
+
+  try {
+    background.install()
+    assert.ok(focusListeners.length > 0)
+    onFocus(7)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(focusQueries, [], "no tab read without every-site access")
+
+    siteAccess = true
+    onFocus(7)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(focusQueries.length, 1, "the focused tab is read once access is granted")
+    await new Promise(resolve => setTimeout(resolve, 50))
+  } finally {
+    globalThis.browser = saved.browser
+    globalThis.chrome = saved.chrome
+    globalThis.WebSocket = saved.WebSocket
+  }
+})
