@@ -619,6 +619,11 @@
       this.refreshDeferredContentObserver()
     },
     beforeDestroy() {
+      // Editing changes the library's own copy of the session, and only this
+      // card holds the original. A card that goes away with its view has to
+      // put it back, or a later Cancel would leave the edits in place. A new
+      // session has no original and stays open for editing.
+      if (this.editSnapshot && !isUnsavedSession(this.session)) this.cancelSessionEdit(this.session)
       if (this.typewriterTimer) clearInterval(this.typewriterTimer)
       if (this.flashTimer) clearTimeout(this.flashTimer)
       this.disconnectDeferredContentObserver()

@@ -3096,6 +3096,36 @@ test('saves the second Free session before reporting that the allowance is used'
   await expect(page.getByTestId('session-allowance-exhausted-message')).toBeVisible()
 })
 
+// Cancel used to restore nothing once the card had been away, and the next
+// favorite or pin then deleted the emptied session without the Trash.
+test('leaving the view while editing puts the session back', async ({ page }) => {
+  await openDashboard(page, {
+    expectedSessionCount: sessions.length,
+    initialSessions: [...sessions, {
+      uuid: 'session-trashed', title: 'Trashed', timestamp: 1, order: 1,
+      tags: [{ name: '@Trash' }], sites: [{ title: 'Old', url: 'https://example.com/old' }]
+    }]
+  })
+  const card = page.getByTestId('session-session-research')
+  await card.hover()
+  await card.getByTestId('edit-session').click()
+  await card.getByTestId('remove-edit-site').first().click()
+  await card.getByTestId('remove-edit-site').first().click()
+  await expect(card.getByTestId('remove-edit-site')).toHaveCount(0)
+
+  await page.getByTestId('filter-@Trash').click()
+  await expect(card).toHaveCount(0)
+  await page.getByTestId('filter-all').click()
+
+  await expect(card).not.toHaveClass(/session-editing/)
+  await expect(card.getByTestId('visible-site')).toHaveCount(2)
+  await card.hover()
+  await card.getByTestId('toggle-favorite').click()
+  await expect.poll(() => bridgeCommandCount(page, 'UpdateSession')).toBe(1)
+  expect(await bridgeCommandCount(page, 'DeleteSession')).toBe(0)
+  await expect(card.getByTestId('visible-site')).toHaveCount(2)
+})
+
 test('edits a complete session with modern controls and can cancel or save', async ({ page }) => {
   await openDashboard(page, { initialSessions: sessions })
   const card = page.getByTestId('session-session-research')
