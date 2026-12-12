@@ -659,6 +659,7 @@
       prepareSessionEdit(session) {
         if (this.embedded || this.editSnapshot) return
         this.editSnapshot = {
+          session,
           title: session.title,
           sites: session.sites.map(site => ({...site}))
         }
@@ -685,7 +686,9 @@
       cancelSessionEdit(session) {
         if (!this.isEditingSession(session)) return
         const isNewSession = session.uuid.startsWith("new-")
-        if (!isNewSession && this.editSnapshot) {
+        // A refresh from the app replaces the session being edited, and the
+        // replacement never had the edits: it may be newer than the original.
+        if (!isNewSession && this.editSnapshot && this.editSnapshot.session === session) {
           session.title = this.editSnapshot.title
           session.sites = this.editSnapshot.sites.map(site => ({...site}))
         }
