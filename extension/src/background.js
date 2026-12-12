@@ -293,6 +293,9 @@
   // it are the last run's, not new ones.
   const ARCHIVE_RESTART_SETTLE_MS = 15000
   const ARCHIVE_REFRESH_DELAY_MS = 1000
+  // Tab events keep putting a refresh off, but no longer than this: a page
+  // that changes its title every second would otherwise hold it off for good.
+  const ARCHIVE_REFRESH_MAX_WAIT_MS = 5000
   // A change to the pages is written this soon; activity alone, which only
   // moves the period's end, less often.
   const ARCHIVE_WRITE_DELAY_MS = 3000
@@ -374,6 +377,8 @@
     let turningOff = false
     const suppressed = new Map()
     let refreshTimer = null
+    // When the first tab event since the last refresh came.
+    let refreshWaitingSince = null
     let writeTimer = null
     let writeDue = 0
     let queue = Promise.resolve()
@@ -442,6 +447,7 @@
       if (refreshTimer !== null) {
         clearTimer(refreshTimer)
         refreshTimer = null
+        refreshWaitingSince = null
       }
       await load()
       period = null
@@ -463,7 +469,7 @@
       period = null
       cache.tabs = {}
       await storage.set({ [ARCHIVE_OFF_KEY]: null })
-      await refresh()
+      if (await readable()) await refresh()
     }
 
     // Whether events are recorded. While auto-save is off, an event asks the
@@ -508,6 +514,23 @@
     function beginPeriod(at) {
       period = newArchivePeriod(at)
       for (const [tabId, tab] of Object.entries(cache.tabs)) addPage(tabId, tab, true)
+    }
+
+    // The user deleted or kept the period while it was going on: what is open
+    // now starts a new one, and what the app had of it stays gone. Pages the
+    // app never had were opened since, so they move to the new period as its
+    // own, closed ones included.
+    function replaceDismissedPeriod(at) {
+      const { pages, closedWindows } = period
+      beginPeriod(at)
+      for (const [tabId, page] of Object.entries(pages)) {
+        if (page.carried || page.filed) continue
+        period.pages[tabId] = page
+        if (!period.windowOrder.includes(page.windowId)) period.windowOrder.push(page.windowId)
+        if (closedWindows.includes(page.windowId) && !period.closedWindows.includes(page.windowId)) {
+          period.closedWindows.push(page.windowId)
+        }
+      }
     }
 
     // Activity at `at`. After a long enough pause the current period is
@@ -559,6 +582,7 @@
       }
       const open = {}
       let changed = false
+      let retitled = false
       for (const tab of tabs) {
         if (!tab || !Number.isInteger(tab.id)) continue
         if (tab.incognito || tab.pinned) {
@@ -582,18 +606,19 @@
         }
         if (page.url !== seen.url) {
           page.carried = false
+          page.filed = false
           changed = true
         }
-        if (page.url !== seen.url || page.title !== seen.title || page.windowId !== seen.windowId
-            || page.index !== seen.index) {
-          Object.assign(page, seen)
-          if (!period.windowOrder.includes(seen.windowId)) period.windowOrder.push(seen.windowId)
-          changed = true
-        }
+        if (page.windowId !== seen.windowId || page.index !== seen.index) changed = true
+        if (page.title !== seen.title) retitled = true
+        Object.assign(page, seen)
+        if (!period.windowOrder.includes(seen.windowId)) period.windowOrder.push(seen.windowId)
       }
       cache.tabs = open
       await save()
       if (changed) scheduleWrite(ARCHIVE_WRITE_DELAY_MS)
+      // A title can change every second for as long as its page is open.
+      else if (retitled) scheduleWrite(ARCHIVE_ACTIVITY_WRITE_DELAY_MS)
     }
 
     // Sends what is waiting, oldest first, and stops at the first failure: an
@@ -619,7 +644,15 @@
         try {
           const result = await send({ id: item.id, startedAt: item.startedAt, endedAt: item.endedAt, windows: item.windows })
           if (result && result.disabled) turningOff = true
-          if (result && result.dismissed && period && item.id === period.id) dismissed = true
+          if (period && item.id === period.id) {
+            if (result && result.dismissed) dismissed = true
+            // Only this write holds the pages as they are now; a waiting one
+            // may be older than some of them.
+            else if (extra && result && result.archived) {
+              for (const page of Object.values(period.pages)) page.filed = true
+              await save()
+            }
+          }
           sent += 1
         } catch (error) {
           if (error && ARCHIVE_FINAL_ERRORS.includes(error.code)) {
@@ -634,10 +667,8 @@
       if (sent > 0) {
         try { onCaptured() } catch (_) {}
       }
-      // The user deleted or kept the period while it was going on: what is
-      // open now starts a new one, and what closed before stays gone.
       if (dismissed) {
-        beginPeriod(now())
+        replaceDismissedPeriod(now())
         await save()
         scheduleWrite(ARCHIVE_WRITE_DELAY_MS)
       }
@@ -740,7 +771,10 @@
       },
       tabChanged() {
         if (!started) return
+        const at = now()
         if (refreshTimer !== null) clearTimer(refreshTimer)
+        else refreshWaitingSince = at
+        const latest = refreshWaitingSince + ARCHIVE_REFRESH_MAX_WAIT_MS
         refreshTimer = setTimer(() => {
           refreshTimer = null
           serial(async () => {
@@ -748,7 +782,7 @@
             await refresh()
             await retryOutboxSoon()
           })
-        }, ARCHIVE_REFRESH_DELAY_MS)
+        }, Math.max(0, Math.min(ARCHIVE_REFRESH_DELAY_MS, latest - at)))
       },
       // The library is being opened: deliver what is waiting first, so the
       // list it asks for already holds it.
@@ -847,6 +881,38 @@
           }
           if (renamed.size > 0) await save()
           return tabIds
+        })
+      },
+      // Tabs the browser did not close after all go back to their window as
+      // open pages, so the library does not call them closed and browsing on
+      // in them is recorded.
+      reopenTabs(id, tabIds) {
+        return serial(async () => {
+          await load()
+          if (!period || period.id !== id) return
+          const windows = new Map()
+          for (const tabId of [].concat(tabIds || [])) {
+            const page = period.pages[tabId]
+            if (!page || !page.windowClosed || typeof page.windowId !== "string") continue
+            const closedKey = page.windowId
+            const windowId = Number(closedKey.split("@")[0])
+            windows.set(closedKey, windowId)
+            page.windowClosed = false
+            page.windowId = windowId
+            cache.tabs[tabId] = { url: page.url, title: page.title, windowId, index: page.index }
+          }
+          if (windows.size === 0) return
+          for (const [closedKey, windowId] of windows) {
+            const left = Object.values(period.pages).filter(page => page.windowId === closedKey)
+            if (!left.some(page => page.windowClosed)) {
+              // None of its tabs closed: the window is as it was.
+              for (const page of left) page.windowId = windowId
+              period.closedWindows = period.closedWindows.filter(key => key !== closedKey)
+              period.windowOrder = period.windowOrder.map(key => key === closedKey ? windowId : key)
+            }
+            if (!period.windowOrder.includes(windowId)) period.windowOrder.push(windowId)
+          }
+          await save()
         })
       },
       // The library deleted a closed window of period `id`: its pages leave
@@ -2006,8 +2072,12 @@
         ? Array.from(new Set(tabIds.filter(Number.isInteger)))
         : []
       if (ids.length === 0) return { closed: 0 }
-      const remove = saved ? removeOwnTabs : target => browserApi.removeTabs(target)
+      const left = await closeTabs(ids, saved ? removeOwnTabs : target => browserApi.removeTabs(target))
+      return { closed: ids.length - left.length }
+    }
 
+    // Closes tabs and returns the ids of those still open afterwards.
+    async function closeTabs(ids, remove) {
       try {
         await remove(ids)
       } catch (error) {
@@ -2028,14 +2098,14 @@
       // removed tab. Poll that eventually-consistent snapshot briefly so the
       // app does not report a successful close as a failure. Chromium and
       // Firefox normally finish on the first query and pay no delay.
-      let closed = 0
+      let left = ids
       for (const wait of [0, 25, 50, 100, 200, 400]) {
         if (wait > 0) await delay(wait)
         const remaining = new Set((await browserApi.queryTabs({})).map(tab => tab.id))
-        closed = ids.filter(id => !remaining.has(id)).length
-        if (closed === ids.length) break
+        left = ids.filter(id => remaining.has(id))
+        if (left.length === 0) break
       }
-      return { closed }
+      return left
     }
 
     async function settingEnabled(name) {
@@ -2341,12 +2411,8 @@
       if (!archive) throw new BridgeError("archive_unavailable", "This browser does not auto-save.")
       const tabIds = await archive.closeWindows(params.id, params.windowIds)
       if (tabIds.length > 0) {
-        try {
-          await browserApi.removeTabs(tabIds)
-        } catch (_) {
-          // One tab already gone fails the whole call in some browsers.
-          await Promise.all(tabIds.map(id => browserApi.removeTabs([id]).catch(() => {})))
-        }
+        const left = await closeTabs(tabIds, target => browserApi.removeTabs(target))
+        if (left.length > 0) await archive.reopenTabs(params.id, left)
       }
       await archive.writeNow()
       return client.request("archive.list", params.query ? { query: params.query } : {})

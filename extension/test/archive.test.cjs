@@ -292,17 +292,53 @@ test('a closed window the library deletes leaves the period; an open one stays',
 test('a period the user deleted while it went on gives way to a new one', async () => {
   const h = harness({ tabs: [tab(1, 10, 'a')] })
   await h.tracker.start(false)
-  h.replyWith(() => ({ archived: false, dismissed: true }))
   await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b')])
   await h.advance(3000)
-  const dismissed = last(h)
+  const deleted = last(h)
+  assert.deepEqual(titles(deleted), [['a', 'b']])
+
+  // The app has a and b, and the user deletes them. c is opened next, and
+  // d is opened and closed again, before the app says the period is gone.
+  h.replyWith(() => ({ archived: false, dismissed: true }))
+  await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b'), tab(3, 10, 'c'), tab(4, 11, 'd')])
+  h.tracker.tabRemoved(4, { windowId: 11, isWindowClosing: true })
+  h.tracker.windowRemoved(11)
+  h.setTabs([tab(1, 10, 'a'), tab(2, 10, 'b'), tab(3, 10, 'c')])
+  await h.advance(3000)
+  assert.equal(last(h).id, deleted.id)
+
   h.replyWith(() => ({ archived: true }))
   h.tracker.tabRemoved(2, { windowId: 10, isWindowClosing: false })
+  h.tracker.tabRemoved(3, { windowId: 10, isWindowClosing: false })
+  h.setTabs([tab(1, 10, 'a')])
   await h.advance(3000)
-  assert.notEqual(last(h).id, dismissed.id)
-  // b closed after the new period began, as a page from before it.
-  assert.deepEqual(titles(last(h)), [['a']])
-  assert.deepEqual(carried(last(h)), [[true]])
+  assert.notEqual(last(h).id, deleted.id)
+  // b went with the period it was filed in; c and d are new to the app.
+  assert.deepEqual(titles(last(h)), [['a', 'c'], ['d']])
+  assert.deepEqual(carried(last(h)), [[true, false], [false]])
+  assert.deepEqual(last(h).windows.map(window => window.closed), [false, true])
+})
+
+test('a title that keeps changing neither holds refreshes off nor writes each time', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a')] })
+  await h.tracker.start(false)
+  h.setTabs([tab(1, 10, 'a'), tab(2, 10, 'b')])
+  for (let i = 0; i < 12; i += 1) {
+    h.tracker.tabChanged()
+    await h.advance(900)
+  }
+  assert.deepEqual(last(h) && titles(last(h)), [['a', 'b']])
+
+  const writes = h.sent.length
+  for (let i = 0; i < 30; i += 1) {
+    h.setTabs([tab(1, 10, 'a', { title: `a ${i}` }), tab(2, 10, 'b')])
+    h.tracker.tabChanged()
+    await h.advance(900)
+  }
+  assert.equal(h.sent.length, writes, 'titles alone wait for the minute write')
+  await h.advance(MINUTE)
+  assert.equal(h.sent.length, writes + 1)
+  assert.deepEqual(titles(last(h)), [['a 29', 'b']])
 })
 
 test('a write the app could not take waits, one per period', async () => {
@@ -413,7 +449,8 @@ test('the library closes a period\'s windows here and gets the list with what is
       async removeTabs(ids) {
         removed.push(...ids)
         h.setTabs([tab(1, 10, 'a')])
-      }
+      },
+      async queryTabs() { return [tab(1, 10, 'a')] }
     },
     client: {
       async request(method, params) {
@@ -438,6 +475,46 @@ test('the library closes a period\'s windows here and gets the list with what is
   await controller.handleDashboard({ cmd: 'DeleteArchiveWindow', id, windowIndex: 1, windowId: last(h).windows[1].windowId })
   assert.deepEqual(titles(last(h)), [['a']])
   assert.equal(requests[requests.length - 1][0], 'archive.deleteWindow')
+})
+
+test('a one-tab window closes in Safari, and a tab that stays open is not called closed', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a'), tab(2, 11, 'b')] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a'), tab(2, 11, 'b', { index: 0 }), tab(3, 11, 'c', { index: 1 })])
+  await h.advance(3000)
+  const id = last(h).id
+  let browserTabs = [tab(1, 10, 'a'), tab(2, 11, 'b', { index: 0 }), tab(3, 11, 'c', { index: 1 })]
+  const stuck = new Set([1, 2])
+  const controller = background.createController({
+    browserApi: {
+      // Safari takes a tab id but rejects an array of one.
+      async removeTabs(target) {
+        if (Array.isArray(target) && target.length === 1) throw new Error('Invalid call to tabs.remove()')
+        const ids = [].concat(target).filter(tabId => !stuck.has(tabId))
+        browserTabs = browserTabs.filter(item => !ids.includes(item.id))
+        h.setTabs(browserTabs)
+      },
+      async queryTabs() { return browserTabs }
+    },
+    client: { async request() { return { entries: [], enabled: true } } },
+    archive: h.tracker
+  })
+
+  // Its page refused to close: the window is still open, under its own key.
+  let answer = await controller.handleDashboard({ cmd: 'CloseArchiveWindows', id, windowIds: ['10'] })
+  assert.deepEqual(answer.messages[0].archive.live.openWindowIds.sort(), ['10', '11'])
+  assert.deepEqual(last(h).windows.map(window => [window.windowId, window.closed]), [['10', false], ['11', false]])
+
+  // Half of the other window closed: that half is kept as a closed window.
+  answer = await controller.handleDashboard({ cmd: 'CloseArchiveWindows', id, windowIds: ['11'] })
+  assert.deepEqual(answer.messages[0].archive.live.openWindowIds.sort(), ['10', '11'])
+  assert.deepEqual(titles(last(h)), [['a'], ['c'], ['b']])
+  assert.deepEqual(last(h).windows.map(window => window.closed), [false, true, false])
+
+  stuck.clear()
+  answer = await controller.handleDashboard({ cmd: 'CloseArchiveWindows', id, windowIds: ['10'] })
+  assert.deepEqual(browserTabs.map(item => item.id), [2])
+  assert.deepEqual(answer.messages[0].archive.live.openWindowIds, ['11'])
 })
 
 test('the library restores a period from several windows as several windows', async () => {
@@ -604,6 +681,17 @@ test('the library turning auto-save off and on takes effect at once', async () =
   await h.advance(3000)
   assert.deepEqual(titles(last(h)), [['a', 'c']])
   assert.deepEqual(carried(last(h)), [[true, true]])
+})
+
+test('turning auto-save on without access to every website reads no tab', async () => {
+  let access = true
+  const h = harness({ tabs: [tab(1, 10, 'a')], canReadTabs: async () => access })
+  await h.tracker.start(false)
+  await h.tracker.setEnabled(false)
+  access = false
+  const queries = h.queries
+  await h.tracker.setEnabled(true)
+  assert.equal(h.queries, queries)
 })
 
 test('without access to every website, no tab is read until access is given', async () => {
