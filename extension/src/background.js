@@ -497,7 +497,7 @@
     }
 
     function addPage(tabId, tab, carried) {
-      period.pages[tabId] = { url: tab.url, title: tab.title || tab.url, windowId: tab.windowId, index: tab.index, carried }
+      period.pages[tabId] = { url: tab.url, title: tab.title || tab.url, windowId: tab.windowId, index: tab.index, carried, seenAt: now() }
       if (!period.windowOrder.includes(tab.windowId)) period.windowOrder.push(tab.windowId)
     }
 
@@ -520,17 +520,25 @@
     // now starts a new one, and what the app had of it stays gone. Pages the
     // app never had were opened since, so they move to the new period as its
     // own, closed ones included.
-    function replaceDismissedPeriod(at) {
-      const { pages, closedWindows } = period
-      beginPeriod(at)
+    function replaceDismissedPeriod() {
+      const { pages, closedWindows, filedAt, lastActivityAt } = period
+      beginPeriod(lastActivityAt)
       for (const [tabId, page] of Object.entries(pages)) {
-        if (page.carried || page.filed) continue
+        if (page.carried || (filedAt && !(page.seenAt > filedAt))) continue
         period.pages[tabId] = page
         if (!period.windowOrder.includes(page.windowId)) period.windowOrder.push(page.windowId)
         if (closedWindows.includes(page.windowId) && !period.closedWindows.includes(page.windowId)) {
           period.closedWindows.push(page.windowId)
         }
       }
+    }
+
+    // Writes the period as it ended. When the app turns out to have dropped
+    // it, the pages it never had are written as a period of their own.
+    async function endPeriod() {
+      const { id } = period
+      await write()
+      if (period && period.id !== id && Object.values(period.pages).some(page => !page.carried)) await write()
     }
 
     // Activity at `at`. After a long enough pause the current period is
@@ -541,7 +549,7 @@
         return
       }
       if (at - period.lastActivityAt > ARCHIVE_PERIOD_GAP_MS) {
-        await write()
+        await endPeriod()
         beginPeriod(at)
         scheduleWrite(ARCHIVE_WRITE_DELAY_MS)
         return
@@ -606,7 +614,7 @@
         }
         if (page.url !== seen.url) {
           page.carried = false
-          page.filed = false
+          page.seenAt = at
           changed = true
         }
         if (page.windowId !== seen.windowId || page.index !== seen.index) changed = true
@@ -646,10 +654,9 @@
           if (result && result.disabled) turningOff = true
           if (period && item.id === period.id) {
             if (result && result.dismissed) dismissed = true
-            // Only this write holds the pages as they are now; a waiting one
-            // may be older than some of them.
-            else if (extra && result && result.archived) {
-              for (const page of Object.values(period.pages)) page.filed = true
+            // The app has every page seen up to when this write was made.
+            else if (result && result.archived) {
+              period.filedAt = item.at
               await save()
             }
           }
@@ -668,7 +675,7 @@
         try { onCaptured() } catch (_) {}
       }
       if (dismissed) {
-        replaceDismissedPeriod(now())
+        replaceDismissedPeriod()
         await save()
         scheduleWrite(ARCHIVE_WRITE_DELAY_MS)
       }
@@ -748,7 +755,7 @@
                   if (!period.closedWindows.includes(page.windowId)) period.closedWindows.push(page.windowId)
                 }
               }
-              await write()
+              await endPeriod()
             }
             cache.tabs = {}
             beginPeriod(now())
@@ -772,9 +779,12 @@
       tabChanged() {
         if (!started) return
         const at = now()
-        if (refreshTimer !== null) clearTimer(refreshTimer)
-        else refreshWaitingSince = at
+        if (refreshTimer === null) refreshWaitingSince = at
         const latest = refreshWaitingSince + ARCHIVE_REFRESH_MAX_WAIT_MS
+        if (refreshTimer !== null) {
+          if (at >= latest) return
+          clearTimer(refreshTimer)
+        }
         refreshTimer = setTimer(() => {
           refreshTimer = null
           serial(async () => {
@@ -782,7 +792,7 @@
             await refresh()
             await retryOutboxSoon()
           })
-        }, Math.max(0, Math.min(ARCHIVE_REFRESH_DELAY_MS, latest - at)))
+        }, Math.min(ARCHIVE_REFRESH_DELAY_MS, latest - at))
       },
       // The library is being opened: deliver what is waiting first, so the
       // list it asks for already holds it.
@@ -908,7 +918,7 @@
               // None of its tabs closed: the window is as it was.
               for (const page of left) page.windowId = windowId
               period.closedWindows = period.closedWindows.filter(key => key !== closedKey)
-              period.windowOrder = period.windowOrder.map(key => key === closedKey ? windowId : key)
+              period.windowOrder = [...new Set(period.windowOrder.map(key => key === closedKey ? windowId : key))]
             }
             if (!period.windowOrder.includes(windowId)) period.windowOrder.push(windowId)
           }
