@@ -214,6 +214,9 @@ export function installMockBridge() {
   const archiveRetentionDays = { free: 7, plus: 30 }[query.get('archive')] || 365
   const archiveHiddenCount = archiveRetentionDays < 365 ? 12 : 0
   let sessions = marketing ? marketingSessions() : sampleSessions()
+  // ?archive=new is someone who has not been asked about auto-save yet.
+  let archiveUndecided = query.get('archive') === 'new'
+  if (archiveUndecided) archive = []
   // What a current Tab Space app reports for a setting older apps lack.
   const defaults = { 'open-dashboard-after-save': 'true', 'auto-archive-enabled': 'true' }
 
@@ -239,7 +242,8 @@ export function installMockBridge() {
     archive: {
       entries: archiveMatches(msg.query),
       ...(msg.query ? { query: String(msg.query).trim() } : {}),
-      enabled: defaults['auto-archive-enabled'] !== 'false',
+      enabled: !archiveUndecided && defaults['auto-archive-enabled'] !== 'false',
+      ...(archiveUndecided ? { undecided: true } : {}),
       firstPage: true,
       lastCapturedAt: archive.length > 0 ? archive[0].updatedAt : undefined,
       retentionDays: archiveRetentionDays,
@@ -374,6 +378,7 @@ export function installMockBridge() {
       })
     },
     SetDefault(msg) {
+      if (msg.name === 'auto-archive-enabled') archiveUndecided = false
       defaults[msg.name] = msg.value
     },
     UpdateSession(msg) {
@@ -429,7 +434,7 @@ export function installMockBridge() {
     ListArchive: emitArchive,
     DeleteArchiveEntries(msg) {
       const ids = new Set(msg.ids || [])
-      archive = archive.filter(entry => !ids.has(entry.id))
+      archive = msg.all ? [] : archive.filter(entry => !ids.has(entry.id))
       emitArchive(msg)
     },
     CloseArchiveWindows(msg) {

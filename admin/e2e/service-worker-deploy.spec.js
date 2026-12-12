@@ -150,13 +150,11 @@ test('warms the initial shell assets so the next restart works offline', async (
     const urls = metadata.content.split(/\s+/).filter(Boolean)
     return {
       allCached: urls.length > 0 && (await Promise.all(urls.map(url => cache.match(url)))).every(Boolean),
-      hasLazyChunk: urls.some(url => /\/export-html\.[\da-f]+\.js$/.test(url)),
-      hasLargeScreenshot: urls.some(url => url.includes('/switcher-panel.'))
+      hasLazyChunk: urls.some(url => /\/export-html\.[\da-f]+\.js$/.test(url))
     }
   })).toEqual({
     allCached: true,
-    hasLazyChunk: true,
-    hasLargeScreenshot: false
+    hasLazyChunk: true
   })
 
   await context.setOffline(true)

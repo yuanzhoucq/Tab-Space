@@ -87,6 +87,12 @@
           <v-icon class="button" :stroke-width="1.2" name="trash" fill="rgba(235, 82, 5, 0.2)"
       stroke="rgb(235, 82, 5)"></v-icon>
       </button>
+      <!-- The same place and icon as Empty Trash, but what it clears has no
+           Trash to come back from, so it asks first. -->
+      <button v-if="canClearArchive" type="button" class="hub-btn" data-testid="clear-archive" :aria-label="lang.archiveClear" :title="lang.archiveClear" @click="clearArchive">
+          <v-icon class="button" :stroke-width="1.2" name="trash" fill="rgba(235, 82, 5, 0.2)"
+      stroke="rgb(235, 82, 5)"></v-icon>
+      </button>
       <!-- Last in the rail: the new session lands at the top of the list, so the
            button sits away from the controls that act on what is already there. -->
       <button v-if="activeTag !== '@Trash' && !archiveOpen" type="button" class="hub-btn" data-testid="add-session" :aria-label="lang.newSession" :title="lang.newSession" @click="insertSession">
@@ -113,8 +119,13 @@ export default {
         }
     },
     computed: {
-      ...mapState(["lang", "bridge", "sessions", "sessionViewMode", "activeTag", "keyword", "editingSessionUuid", "suggestions", "archiveOpen"]),
-      ...mapGetters(["displaySessions", "aiEnabled", "canCreateSession"]),
+      ...mapState(["lang", "bridge", "sessions", "sessionViewMode", "activeTag", "keyword", "editingSessionUuid", "suggestions", "archive", "archiveOpen"]),
+      ...mapGetters(["displaySessions", "aiEnabled", "canCreateSession", "archiveQuery"]),
+      // Hidden during a search, where it would read as clearing the matches.
+      canClearArchive() {
+          return this.archiveOpen && !this.archiveQuery
+              && (this.archive.entries.length > 0 || this.archive.hiddenCount > 0)
+      },
       // Each view keeps its own icon, so the button reads as "you are here"
       // instead of an unlabelled cycle. The icons describe a row of the list:
       // favicon plus title, the favicon strip on its own, then title only.
@@ -193,6 +204,13 @@ export default {
         },
         openSuggestionReport() {
             this.$store.commit("setShowSuggestionReport", true)
+        },
+        clearArchive() {
+            const text = [this.lang.archiveClearConfirm]
+            if (this.archive.enabled) text.push(this.lang.archiveClearOpenWindows)
+            if (this.bridge && window.confirm(text.join("\n\n"))) {
+                this.bridge.send({ cmd: "DeleteArchiveEntries", all: true })
+            }
         },
         emptyTrash() {
             this.bridge.send({ cmd: "DeleteSession", bookmarks: this.sessions.filter(s => s.tags.map(t => t.name).includes("@Trash")) })

@@ -114,6 +114,9 @@ const store = new Vuex.Store({
             loaded: false,
             entries: [],
             enabled: true,
+            // Nobody has asked the user about auto-save yet, so it is off;
+            // the What's New dialog asks.
+            undecided: false,
             lastCapturedAt: null,
             retentionDays: null,
             storageDays: null,
@@ -221,9 +224,6 @@ const store = new Vuex.Store({
         showAIConsentModal: false,
         // Request to re-send once consent is granted: a bridge payload | null.
         aiConsentPendingRetry: null,
-        // Set when the release introduction is reopened from Settings, which
-        // ignores the once-per-release rule the automatic showing follows.
-        whatsNewRequested: false,
         tabSpaceSettings: {
             ...defaultTabSpaceSettings
         }
@@ -399,7 +399,7 @@ const store = new Vuex.Store({
             state.archiveKeptWindow = typeof key === "string" ? key : ""
         },
         setArchiveEnabled(state, enabled) {
-            state.archive = { ...state.archive, enabled: enabled === true }
+            state.archive = { ...state.archive, enabled: enabled === true, undecided: false }
         },
         // `firstPage` replaces the list; a later page is appended to it.
         setArchive(state, archive) {
@@ -414,6 +414,7 @@ const store = new Vuex.Store({
                     ? entries
                     : [...state.archive.entries, ...entries.filter(entry => !known.has(entry.id))],
                 enabled: data.enabled !== false,
+                undecided: data.undecided === true,
                 lastCapturedAt: Number(data.lastCapturedAt) || null,
                 retentionDays: Number(data.retentionDays) || null,
                 storageDays: Number(data.storageDays) || null,
@@ -569,9 +570,6 @@ const store = new Vuex.Store({
         },
         setAIToast(state, toast) {
             state.aiToast = toast
-        },
-        setWhatsNewRequested(state, requested) {
-            state.whatsNewRequested = requested
         },
         setAIConsentPrompt(state, { show, retry = null }) {
             state.showAIConsentModal = show

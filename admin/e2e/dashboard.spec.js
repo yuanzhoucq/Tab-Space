@@ -92,7 +92,6 @@ async function openDashboard(page, options = {}) {
     preferredLanguage,
     bannerStorageUnavailable,
     ratingBannerReady,
-    whatsNewPending,
     subscriptionStatus,
     entitlementTier,
     plusDisplayPrice,
@@ -116,7 +115,8 @@ async function openDashboard(page, options = {}) {
     archiveRetentionDays,
     archiveHiddenCount,
     archiveLive,
-    archiveNeedsSiteAccess
+    archiveNeedsSiteAccess,
+    archiveUndecided
   }) => {
     const clone = value => JSON.parse(JSON.stringify(value))
     const settingsKey = 'tabspace-e2e-settings'
@@ -126,10 +126,6 @@ async function openDashboard(page, options = {}) {
       localStorage.setItem('tabspace-ios-banner-dismissed', 'true')
       localStorage.setItem('tabspace-rating-banner-first-seen', String(Date.now() - 30 * 24 * 60 * 60 * 1000))
     }
-    // The What's New dialog is a one-time release introduction that would sit
-    // over every other test, so it starts out already seen unless a test is
-    // about the dialog itself.
-    if (!whatsNewPending) localStorage.setItem('tabspace-whats-new-seen-version', '4.1')
     const storedSettings = JSON.parse(localStorage.getItem(settingsKey) || '{}')
     if (preferredLanguage) storedSettings['preferred-language'] = preferredLanguage
     // The AI data-flow disclosure is a one-time first-run step. Tests that are
@@ -161,7 +157,10 @@ async function openDashboard(page, options = {}) {
       archive: {
         entries: archiveMatches(payload.query),
         ...(payload.query ? { query: payload.query } : {}),
-        enabled: true,
+        // Off until the person answers the What's New dialog, which a test
+        // for anything else starts out having done.
+        enabled: !archiveUndecided || storedSettings['auto-archive-enabled'] === 'true',
+        ...(archiveUndecided && !storedSettings['auto-archive-enabled'] ? { undecided: true } : {}),
         firstPage: true,
         lastCapturedAt: currentArchive.length > 0 ? currentArchive[0].updatedAt : undefined,
         ...(archiveRetentionDays ? { retentionDays: archiveRetentionDays, storageDays: 365 } : {}),
@@ -472,8 +471,8 @@ async function openDashboard(page, options = {}) {
 
         if (archiveEntries && name === 'DeleteArchiveEntries') {
           const ids = new Set(payload.ids || [])
-          currentArchive = currentArchive.filter(entry => !ids.has(entry.id))
-          olderArchive = olderArchive.filter(entry => !ids.has(entry.id))
+          currentArchive = currentArchive.filter(entry => !payload.all && !ids.has(entry.id))
+          olderArchive = olderArchive.filter(entry => !payload.all && !ids.has(entry.id))
           returnArchive(payload)
           return
         }
@@ -570,7 +569,6 @@ async function openDashboard(page, options = {}) {
     preferredLanguage: options.preferredLanguage || '',
     bannerStorageUnavailable: Boolean(options.bannerStorageUnavailable),
     ratingBannerReady: Boolean(options.ratingBannerReady),
-    whatsNewPending: Boolean(options.whatsNewPending),
     subscriptionStatus: options.subscriptionStatus || 'free',
     entitlementTier: options.entitlementTier || '',
     plusDisplayPrice: options.plusDisplayPrice || '',
@@ -594,7 +592,8 @@ async function openDashboard(page, options = {}) {
     archiveRetentionDays: options.archiveRetentionDays || 0,
     archiveHiddenCount: options.archiveHiddenCount || 0,
     archiveLive: options.archiveLive || null,
-    archiveNeedsSiteAccess: Boolean(options.archiveNeedsSiteAccess)
+    archiveNeedsSiteAccess: Boolean(options.archiveNeedsSiteAccess),
+    archiveUndecided: Boolean(options.archiveUndecided)
   })
 
   await page.route('**/favicon.ico', route => route.fulfill({ status: 204, body: '' }))
@@ -867,17 +866,6 @@ test('uses the China App Store link and dismisses without browser storage', asyn
   await page.getByRole('link', { name: '设置' }).click()
   await page.getByRole('link', { name: '返回' }).click()
   await expect(page.getByTestId('ios-banner')).toHaveCount(0)
-})
-
-test('keeps the unreleased 4.1 introduction hidden everywhere', async ({ page }) => {
-  await openDashboard(page, { initialSessions: sessions, whatsNewPending: true })
-
-  await expect(page.getByTestId('whats-new-modal')).toHaveCount(0)
-  expect(await page.evaluate(() => localStorage.getItem('tabspace-whats-new-seen-version'))).toBeNull()
-
-  await page.getByTestId('settings-link').click()
-  await expect(page.getByTestId('settings-whats-new')).toHaveCount(0)
-  await expect(page.getByTestId('whats-new-modal')).toHaveCount(0)
 })
 
 test('keeps the tab switcher hint hidden when an older bridge cannot prove support', async ({ page }) => {
@@ -1856,6 +1844,7 @@ test('maps protocol v2 Plus and keeps the weekly AI trial available', async ({ p
   // multi-browser, so scope the assertion to the table inside the dialog.
   const comparison = page.getByTestId('plan-comparison')
   await expect(comparison.getByText('Save from other browsers')).toBeVisible()
+  await expect(comparison.getByRole('row', { name: /Auto-saved history/ })).toContainText(/7 days\s*30 days\s*1 year/)
   await expect(comparison.getByRole('columnheader', { name: /Plus/ })).toContainText('Your plan')
   await expect(page.getByTestId('modal-plus-price')).toHaveText('$9.99')
   await expect(page.getByTestId('modal-plus-price')).toHaveCSS('text-decoration-line', 'line-through')
@@ -4405,6 +4394,80 @@ test('keeps the archive hidden when the app has none', async ({ page }) => {
   await openDashboard(page, { initialSessions: sessions })
   await expect(page.getByTestId('filter-all')).toBeVisible()
   await expect(page.getByTestId('filter-archive')).toHaveCount(0)
+})
+
+test('introduces auto-save once, and closing it turns recording on', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: sessions,
+    archiveEntries: [],
+    archiveUndecided: true,
+    archiveRetentionDays: 7
+  })
+  const dialog = page.getByTestId('whats-new-modal')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('last 7 days')
+  await expect(page.getByTestId('whats-new-note')).toContainText('Recording starts when you close')
+  expect(await bridgeCommandCount(page, 'SetDefault')).toBe(0)
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => lastBridgeCommand(page, 'SetDefault')).toMatchObject({
+    payload: { name: 'auto-archive-enabled', value: 'true' }
+  })
+  await page.getByTestId('filter-archive').click()
+  await expect(page.getByTestId('archive-off')).toHaveCount(0)
+
+  await page.reload()
+  await expect(page.getByTestId('filter-archive')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('keeps auto-save off when its introduction is closed switched off', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: [],
+    archiveEntries: [],
+    archiveUndecided: true,
+    archiveNeedsSiteAccess: true
+  })
+  await expect(page.getByTestId('whats-new-note')).toContainText('Always Allow on Every Website')
+  await page.getByTestId('whats-new-toggle').click()
+  await expect(page.getByTestId('whats-new-note')).toContainText('Nothing will be recorded')
+  await page.getByTestId('whats-new-dismiss').click()
+  await expect(page.getByTestId('whats-new-modal')).toHaveCount(0)
+  await expect.poll(() => lastBridgeCommand(page, 'SetDefault')).toMatchObject({
+    payload: { name: 'auto-archive-enabled', value: 'false' }
+  })
+  await page.getByTestId('filter-archive').click()
+  await expect(page.getByTestId('archive-off')).toBeVisible()
+})
+
+test('clears the whole archive after asking, but not during a search', async ({ page }) => {
+  await openDashboard(page, {
+    initialSessions: sessions,
+    archiveEntries,
+    archiveRetentionDays: 7
+  })
+  await expect(page.getByTestId('whats-new-modal')).toHaveCount(0)
+  await expect(page.getByTestId('clear-archive')).toHaveCount(0)
+  await page.getByTestId('filter-archive').click()
+  await expect(page.getByTestId('archive-entry-archive-window')).toBeVisible()
+  const search = page.locator('#keyword')
+  await search.fill('nothing matches this')
+  await expect(page.getByTestId('clear-archive')).toHaveCount(0)
+  await search.fill('')
+
+  const messages = []
+  page.once('dialog', dialog => { messages.push(dialog.message()); dialog.dismiss() })
+  await page.getByTestId('clear-archive').click()
+  expect(messages[0]).toContain('can’t be undone')
+  expect(messages[0]).toContain('still open in Safari')
+  expect(await bridgeCommandCount(page, 'DeleteArchiveEntries')).toBe(0)
+
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByTestId('clear-archive').click()
+  await expect.poll(() => lastBridgeCommand(page, 'DeleteArchiveEntries')).toMatchObject({ payload: { all: true } })
+  await expect(page.getByTestId('archive-empty')).toBeVisible()
+  await expect(page.getByTestId('clear-archive')).toHaveCount(0)
 })
 
 test('says how to give Safari access when auto-save cannot read tabs', async ({ page }) => {

@@ -77,6 +77,16 @@ export default {
           title: this.lang.planTableSwitcher || 'Tab switcher',
           values: [safariOnly, safariOnly, everyBrowser]
         },
+        // How far back Auto-saved shows; the Mac keeps a year for everyone.
+        {
+          id: 'autosaved',
+          title: this.lang.planTableAutoSaved,
+          values: [
+            this.lang.planTableDays.replace('{days}', 7),
+            this.lang.planTableDays.replace('{days}', 30),
+            this.lang.planTableOneYear
+          ]
+        },
         {
           id: 'browsers',
           title: this.lang.featureMultiBrowserTitle || 'Save from other browsers',

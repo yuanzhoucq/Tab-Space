@@ -37,12 +37,6 @@ const constants = {
     // Locally created sessions carry a "new-<timestamp>" uuid until the native
     // side accepts them and echoes back a real one.
     newSessionUuidPrefix: "new-",
-    // The release the What's New dialog introduces. Bumping this shows it once
-    // more; the copy in the whatsNew* locale keys has to be updated with it.
-    whatsNewVersion: "4.1",
-    // Keep the unreleased 4.1 introduction out of both the automatic modal and
-    // its Settings entry. Re-enable this only when the release is actually live.
-    whatsNewEnabled: false,
     // Dashboard-side kill switch for the lifetime Pro offer. Native 4.4 can
     // sell it, but its price only reaches the dashboard once the host app has
     // run since updating, which most people rarely do; until then this is

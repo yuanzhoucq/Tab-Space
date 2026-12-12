@@ -10,60 +10,56 @@
       </button>
 
       <div class="modal-header">
-        <span class="version-pill" aria-hidden="true">{{ version }}</span>
-        <h2 id="whats-new-title">{{ title }}</h2>
+        <span class="version-pill" aria-hidden="true">{{ lang.whatsNewBadge }}</span>
+        <h2 id="whats-new-title">{{ lang.whatsNewArchiveTitle }}</h2>
       </div>
 
       <div class="modal-content">
-        <p class="lede">{{ lede }}</p>
-
-        <img class="whats-new-shot"
-             :src="switcherShot"
-             :alt="lang.switcherTitle">
+        <p class="lede">{{ lang.whatsNewArchiveLede }}</p>
 
         <ul class="highlights">
           <li>
             <v-icon name="search" class="highlight-icon"></v-icon>
             <div>
-              <p class="highlight-title">{{ switcherTitle }}</p>
-              <p class="highlight-detail">{{ lang.whatsNewSwitcherDetail }}</p>
+              <p class="highlight-title">{{ lang.whatsNewArchiveFindTitle }}</p>
+              <p class="highlight-detail">{{ lang.whatsNewArchiveFindDetail }}</p>
             </div>
           </li>
           <li>
-            <v-icon name="clock" class="highlight-icon"></v-icon>
+            <v-icon name="monitor" class="highlight-icon"></v-icon>
             <div>
-              <p class="highlight-title">{{ lang.whatsNewSavedTitle }}</p>
-              <p class="highlight-detail">{{ lang.whatsNewSavedDetail }}</p>
+              <p class="highlight-title">{{ lang.archiveLocalOnly }}</p>
+              <p class="highlight-detail">{{ lang.whatsNewArchiveLocalDetail }} {{ planNote }}</p>
             </div>
           </li>
           <li>
-            <v-icon name="globe" class="highlight-icon"></v-icon>
+            <v-icon name="sliders" class="highlight-icon"></v-icon>
             <div>
-              <p class="highlight-title">{{ lang.whatsNewBrowsersTitle }}</p>
-              <p class="highlight-detail">{{ lang.whatsNewBrowsersDetail }}</p>
+              <p class="highlight-title">{{ lang.whatsNewArchiveControlTitle }}</p>
+              <p class="highlight-detail">{{ lang.whatsNewArchiveControlDetail }}</p>
             </div>
           </li>
         </ul>
 
-        <p class="settings-note">{{ lang.switcherSettingsNote }}</p>
+        <label class="switch-row">
+          <span class="switch-title">{{ lang.archiveSwitch }}</span>
+          <toggle-button
+              data-testid="whats-new-toggle"
+              v-model="enabled"
+              :sync="true"
+              :width="36"
+              :height="20"
+              :color="{checked: '#fa8072', unchecked: '#ccc'}"
+          />
+        </label>
+        <p class="switch-note" data-testid="whats-new-note">{{ note }}</p>
 
         <div class="actions">
-          <a class="changelog-link"
-             href="https://mytab.space/changelog.html"
-             target="_blank"
-             rel="noopener noreferrer">{{ lang.whatsNewChangelog }}</a>
-          <div class="action-buttons">
-            <button type="button" class="secondary-action"
-                    data-testid="whats-new-view-plans"
-                    @click="viewPlans">
-              {{ lang.viewPlans || 'View plans' }}
-            </button>
-            <button type="button" class="primary-action" ref="dismissButton"
-                    data-testid="whats-new-dismiss"
-                    @click="dismiss">
-              {{ lang.whatsNewDismiss }}
-            </button>
-          </div>
+          <button type="button" class="primary-action" ref="dismissButton"
+                  data-testid="whats-new-dismiss"
+                  @click="dismiss">
+            {{ lang.whatsNewDismiss }}
+          </button>
         </div>
       </div>
     </div>
@@ -72,69 +68,44 @@
 
 <script>
 /**
- * One-time introduction to the current release — 4.1, the browser tab switcher.
+ * Introduces auto-save and asks for it, once.
  *
- * It appears once per browser for people who already had sessions before the
- * release, then never again: the accepted version is written to local storage,
- * so bumping Constants.whatsNewVersion is all a later release needs.
+ * Auto-save keeps a record of what was browsed, so nothing is recorded before
+ * the person has seen this. The switch starts on; closing the dialog any way
+ * keeps it as it stands, and recording starts then.
  *
- * A brand-new install has nothing to catch up on, so the flag is written
- * silently instead — otherwise the first thing a first-run user sees is a
- * summary of changes they never experienced.
+ * Whether they were asked lives in the app (`archive.undecided`), not in this
+ * browser: Safari clears a site's storage, and the Safari menu needs to know
+ * too. An app without auto-save never reports it.
  *
- * 4.1 is a macOS feature, so a reader who cannot have it (a phone, or a
- * companion browser still on a helper that predates the switcher) is left
- * alone — and, unlike the first-run case, the release is *not* marked seen, so
- * the introduction still arrives once the app catches up.
- *
- * Settings can reopen it at any time (whatsNewRequested), which is the only way
- * back once the release has been seen.
+ * Only Safari is recorded, so only the library in Safari asks.
  */
-import { mapGetters, mapState } from 'vuex'
-import Constants from '../constants'
-import { whatsNewSeenVersionKey, readBannerFlag, writeBannerFlag } from '../banners'
-import switcherShot from '../assets/switcher-panel.png'
+import { mapState } from 'vuex'
+import { ToggleButton } from 'vue-js-toggle-button'
 
 export default {
   name: 'WhatsNewModal',
+  components: { ToggleButton },
   data() {
     return {
-      armed: false,
-      resolved: false,
-      switcherShot
+      enabled: true,
+      // A list asked for before the answer reached the app still says
+      // undecided; it must not bring the dialog back.
+      answered: false
     }
   },
   computed: {
     ...mapState([
       'lang',
+      'bridge',
+      'archive',
       'nativeDetected',
       'initialRefresh',
       'showAIConsentModal',
       'showSubscriptionModal',
       'showSuggestionReport',
-      'splitPreview',
-      'whatsNewRequested'
+      'splitPreview'
     ]),
-    ...mapGetters(['savedSessionCount', 'switcherAvailable']),
-    version() {
-      return Constants.whatsNewVersion
-    },
-    enabled() {
-      return Constants.whatsNewEnabled
-    },
-    title() {
-      return this.withVersion(this.lang.whatsNewTitle, "What's new in Tab Space {version}")
-    },
-    lede() {
-      return this.withVersion(this.lang.whatsNewLede, 'Version {version} adds a browser tab switcher.')
-    },
-    switcherTitle() {
-      const template = this.lang.whatsNewSwitcherTitle || 'Press {shortcut} anywhere'
-      return template.replace('{shortcut}', Constants.switcherShortcut)
-    },
-    ready() {
-      return this.nativeDetected && this.initialRefresh
-    },
     // Whatever the user opened themselves comes first; this dialog waits its
     // turn rather than stacking on top of a consent or purchase prompt.
     otherModalOpen() {
@@ -144,20 +115,26 @@ export default {
         || Boolean(this.splitPreview)
     },
     visible() {
-      return this.enabled
-        && (this.armed || this.whatsNewRequested)
+      return this.nativeDetected
+        && this.initialRefresh
+        && Boolean(this.bridge) && this.bridge.mode === 'direct'
+        && this.archive.undecided
+        && !this.answered
         && !this.otherModalOpen
+    },
+    // Free and Plus see fewer days than the Mac keeps.
+    planNote() {
+      const { retentionDays, storageDays } = this.archive
+      return retentionDays && storageDays && retentionDays < storageDays
+        ? this.lang.archiveRetention.replace('{days}', retentionDays)
+        : ''
+    },
+    note() {
+      if (!this.enabled) return this.lang.whatsNewArchiveOff
+      return this.archive.needsSiteAccess ? this.lang.archiveNeedsSiteAccess : this.lang.whatsNewArchiveOn
     }
   },
   watch: {
-    ready() {
-      this.evaluate()
-    },
-    // The capability handshake can land after the first refresh, so a companion
-    // browser only becomes eligible partway through the session.
-    switcherAvailable() {
-      this.evaluate()
-    },
     visible: {
       immediate: true,
       handler(shown) {
@@ -167,42 +144,18 @@ export default {
   },
   mounted() {
     document.addEventListener('keydown', this.onKeydown)
-    this.evaluate()
   },
   beforeDestroy() {
     document.removeEventListener('keydown', this.onKeydown)
   },
   methods: {
-    evaluate() {
-      if (!this.enabled || this.resolved || !this.ready) return
-      if (readBannerFlag(whatsNewSeenVersionKey) === Constants.whatsNewVersion) {
-        this.resolved = true
-        return
-      }
-      if (this.savedSessionCount < 1) {
-        this.resolved = true
-        writeBannerFlag(whatsNewSeenVersionKey, Constants.whatsNewVersion)
-        return
-      }
-      // Nothing to announce yet, and nothing to record either: this reader gets
-      // the introduction when the switcher actually reaches them.
-      if (!this.switcherAvailable) return
-      this.armed = true
-    },
+    // The same setting as the switches in Auto-saved and General Preferences.
     dismiss() {
-      this.armed = false
-      this.resolved = true
-      if (this.whatsNewRequested) this.$store.commit('setWhatsNewRequested', false)
-      writeBannerFlag(whatsNewSeenVersionKey, Constants.whatsNewVersion)
-    },
-    // Hand off to the plan comparison: this dialog counts as seen either way,
-    // so closing that one does not bring this one back.
-    viewPlans() {
-      this.dismiss()
-      this.$store.commit('setShowSubscriptionModal', true)
-    },
-    withVersion(template, fallback) {
-      return (template || fallback).replace('{version}', Constants.whatsNewVersion)
+      const value = this.enabled ? 'true' : 'false'
+      this.answered = true
+      this.bridge.send({ cmd: 'SetDefault', name: 'auto-archive-enabled', value })
+      this.$store.commit('setTabSpaceSetting', { key: 'auto-archive-enabled', value })
+      this.$store.commit('setArchiveEnabled', this.enabled)
     },
     focusDismiss() {
       this.$nextTick(() => {
@@ -297,15 +250,6 @@ export default {
   line-height: 1.55;
 }
 
-/* The switcher panel shot, straight from the App Store artwork set. */
-.whats-new-shot {
-  display: block;
-  width: 100%;
-  margin: 0 0 18px;
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
-}
-
 .highlights {
   list-style: none;
   margin: 0 0 16px;
@@ -344,45 +288,40 @@ export default {
   color: var(--text-secondary, #718096);
 }
 
-/* The shortcut is rebindable and the menu bar icon optional, but both live in
-   the native app — the dashboard can only say where to look. */
-.settings-note {
-  margin: 0 0 16px;
-  padding: 10px 12px;
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
   border-radius: 10px;
   background: rgba(250, 128, 114, 0.12);
+}
+
+.switch-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.switch-note {
+  margin: 8px 2px 16px;
   font-size: 12.5px;
   line-height: 1.5;
+  color: var(--text-secondary, #718096);
 }
 
 .actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  justify-content: flex-end;
 }
 
-.changelog-link {
-  font-size: 13px;
-  color: var(--text-secondary, #718096);
-}
-
-.action-buttons {
-  display: flex;
-  gap: 10px;
-}
-
-.primary-action,
-.secondary-action {
+.primary-action {
   border: 1px solid transparent;
   border-radius: 10px;
   padding: 10px 18px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-}
-
-.primary-action {
   background: #fa8072;
   color: #ffffff;
 }
@@ -391,33 +330,9 @@ export default {
   background: #f4685a;
 }
 
-.secondary-action {
-  background: transparent;
-  color: var(--text-primary, #2d3748);
-  border-color: var(--border-color, #e2e8f0);
-}
-
-.secondary-action:hover {
-  background: var(--hover-bg, #f7fafc);
-}
-
 @media (max-width: 480px) {
-  .actions {
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
-
-  .action-buttons {
-    flex-direction: column-reverse;
-  }
-
-  .primary-action,
-  .secondary-action {
+  .primary-action {
     width: 100%;
-  }
-
-  .changelog-link {
-    text-align: center;
   }
 }
 </style>
