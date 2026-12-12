@@ -442,6 +442,8 @@ test('maps the dashboard archive commands and answers', () => {
     { kind: 'native', method: 'archive.list', params: { beforeDay: '2026-11-01' } })
   assert.deepEqual(background.dashboardCommandToOperation({ cmd: 'DeleteArchiveEntries', ids: ['x', 3] }),
     { kind: 'native', method: 'archive.delete', params: { ids: ['x'] } })
+  assert.deepEqual(background.dashboardCommandToOperation({ cmd: 'DeleteArchiveEntries', all: true }),
+    { kind: 'native', method: 'archive.delete', params: { all: true, ids: [] } })
   const keep = background.dashboardCommandToOperation({ cmd: 'KeepArchiveEntry', id: 'x', title: 'T' })
   assert.deepEqual(keep, { kind: 'native', method: 'archive.keep', params: { id: 'x', title: 'T' } })
   const keepWindow = background.dashboardCommandToOperation(
@@ -672,13 +674,36 @@ test('a period that never had pages is not sent', async () => {
   assert.deepEqual(h.sent, [])
 })
 
-test('auto-save turned off stops recording; turned back on, the time it was off stays out', async () => {
+test('a first run keeps nothing until the user has turned auto-save on', async () => {
   let enabled = false
+  const h = harness({ tabs: [tab(1, 10, 'a')], checkEnabled: async () => enabled })
+  await h.tracker.start(true)
+  await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b')])
+  h.tracker.activity()
+  h.tracker.tabRemoved(2, { windowId: 10, isWindowClosing: false })
+  h.setTabs([tab(1, 10, 'a')])
+  await h.advance(3 * MINUTE)
+  assert.equal(h.queries, 0, 'no tab is read')
+  assert.deepEqual(h.sent, [])
+  assert.equal(h.store['tabspace-archive-period'], undefined)
+  assert.equal(h.store['tabspace-archive-tabs'], undefined)
+
+  enabled = true
+  await h.tracker.setEnabled(true)
+  await open(h, [tab(1, 10, 'a'), tab(3, 10, 'c')])
+  await h.advance(3000)
+  assert.deepEqual(titles(last(h)), [['a', 'c']])
+  assert.deepEqual(carried(last(h)), [[true, false]])
+})
+
+test('auto-save turned off stops recording; turned back on, the time it was off stays out', async () => {
+  let enabled = true
   let checks = 0
   const h = harness({ tabs: [tab(1, 10, 'a')], checkEnabled: async () => { checks += 1; return enabled } })
   await h.tracker.start(false)
   await h.advance(3000)
   const before = last(h).id
+  enabled = false
   h.replyWith(() => ({ archived: false, disabled: true }))
   await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b')])
   await h.advance(3000)
@@ -710,7 +735,7 @@ test('auto-save turned off stops recording; turned back on, the time it was off 
 })
 
 test('the library turning auto-save off and on takes effect at once', async () => {
-  const h = harness({ tabs: [tab(1, 10, 'a')], checkEnabled: async () => false })
+  const h = harness({ tabs: [tab(1, 10, 'a')], checkEnabled: async () => true })
   await h.tracker.start(false)
   await h.advance(3000)
   const count = h.sent.length

@@ -431,7 +431,10 @@
       }
       if (off === undefined) {
         const stored = await read(ARCHIVE_OFF_KEY)
-        off = stored && Number.isFinite(stored.checkedAt) ? stored : null
+        if (stored && Number.isFinite(stored.checkedAt)) off = stored
+        // The first run: auto-save waits for the user to turn it on, so the
+        // app is asked before anything is kept, even here.
+        else off = stored === undefined && !period && checkEnabled ? { checkedAt: 0 } : null
       }
     }
 
@@ -1138,6 +1141,8 @@
           kind: "native",
           method: "archive.delete",
           params: {
+            // Everything, the entries the library was never sent included.
+            ...(msg.all === true ? { all: true } : {}),
             ids: Array.isArray(msg.ids) ? msg.ids.filter(id => typeof id === "string") : [],
             ...archiveQueryParam(msg)
           }
@@ -2355,7 +2360,10 @@
     async function handleDashboard(message) {
       const operation = dashboardCommandToOperation(message)
       let result
-      if (operation.method === "archive.list" && archive) await archive.retryOutbox()
+      // What is waiting to be written goes first: a list shows it, and a
+      // cleared archive must not get it back later.
+      if (archive && (operation.method === "archive.list"
+          || (operation.method === "archive.delete" && operation.params.all))) await archive.retryOutbox()
       // A deleted window of the period this browser is recording leaves it
       // here first, so no later write brings it back.
       if (operation.method === "archive.deleteWindow" && archive) {
@@ -2554,8 +2562,9 @@
           queryTabs: query => api.queryTabs(query),
           canReadTabs: () => api.hasEverySiteAccess(),
           send: payload => commandClient.request("archive.capture", payload),
-          // Unset means on, and the app always answers with its effective
-          // value; no answer leaves auto-save off until the next check.
+          // The app always answers with its effective value, "false" until
+          // the user has been asked; no answer leaves auto-save off until the
+          // next check.
           checkEnabled: async () => {
             const result = await commandClient.request("settings.get", { name: ARCHIVE_ENABLED_SETTING })
             return Boolean(result) && result.value !== "false"
