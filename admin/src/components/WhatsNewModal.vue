@@ -68,11 +68,13 @@
 
 <script>
 /**
- * Introduces auto-save and asks for it, once.
+ * Introduces auto-save to people who updated, and asks for it, once.
  *
- * Auto-save keeps a record of what was browsed, so nothing is recorded before
- * the person has seen this. The switch starts on; closing the dialog any way
- * keeps it as it stands, and recording starts then.
+ * Auto-save keeps a record of what was browsed, so on their Macs nothing is
+ * recorded before they have seen this. The switch starts on; closing the
+ * dialog any way keeps it as it stands, and recording starts then. A new
+ * installation starts with auto-save on, as its setup guide says, and never
+ * reports undecided.
  *
  * Whether they were asked lives in the app (`archive.undecided`), not in this
  * browser: Safari clears a site's storage, and the Safari menu needs to know
