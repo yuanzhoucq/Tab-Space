@@ -386,18 +386,34 @@
         if (!dragged || !related) return true
         return isPinnedSession(dragged) === isPinnedSession(related)
       },
+      // The app puts the dragged session just above the second uuid, or at
+      // the very bottom when both are the same.
       endDragSession(e) {
-        if (e.newIndex !== e.oldIndex) {
-          let targetSessionId = this.displaySessions[e.newIndex].uuid
-          let prevSessionId = targetSessionId // while moving target to bottom
-          if (e.newIndex < this.displaySessions.length - 1) { 
-            prevSessionId = this.displaySessions[e.newIndex + 1].uuid
-          }
-          this.bridge.send({
-            cmd: 'MoveSession',
-            uuids: [targetSessionId, prevSessionId]
-          })
+        if (e.newIndex === e.oldIndex) return
+        const list = this.displaySessions
+        const target = list[e.newIndex]
+        let below = e.newIndex < list.length - 1 ? list[e.newIndex + 1] : target
+        // At the end of the pinned sessions the next card is unpinned and may
+        // be newer than the pinned one above, so the session would come back
+        // above it. It goes just under that pinned session instead.
+        if (isPinnedSession(target) && e.newIndex > 0 && (below === target || !isPinnedSession(below))) {
+          below = this.sessionBelow(list[e.newIndex - 1], target) || target
         }
+        this.bridge.send({
+          cmd: 'MoveSession',
+          uuids: [target.uuid, below.uuid]
+        })
+      },
+      // The session with the highest order under `above`'s, Trash included,
+      // as the app counts every session.
+      sessionBelow(above, target) {
+        if (typeof above.order !== 'number') return null
+        let best = null
+        for (const session of this.sessions) {
+          if (session === target || typeof session.order !== 'number' || session.order >= above.order) continue
+          if (!best || session.order > best.order) best = session
+        }
+        return best
       },
       // List animation
       beforeEnter: function (el) {

@@ -3386,6 +3386,47 @@ test('lists pinned sessions first in every view but Trash', async ({ page }) => 
   await expect(page.getByTestId('session-pinned-binned').getByTestId('toggle-pin')).toHaveCount(0)
 })
 
+test('a pinned session dragged to the end of the pinned ones stays under them', async ({ page }) => {
+  const session = (uuid, order, tags) => ({
+    uuid,
+    title: uuid,
+    timestamp: 1767225600000,
+    order,
+    comment: '',
+    sites: [{ title: `${uuid} page`, url: `https://example.com/${uuid}` }],
+    tags: tags.map(name => ({ name }))
+  })
+  // c was saved after a and b were pinned, so it is newer than both.
+  await openDashboard(page, {
+    initialSessions: [
+      session('c', 10, []),
+      session('a', 5, ['@Pinned']),
+      session('b', 3, ['@Pinned']),
+      session('d', 1, [])
+    ],
+    expectedSessionCount: 4
+  })
+  const ids = () => page.locator('.session').evaluateAll(cards => cards.map(card => card.id))
+  await expect.poll(ids).toEqual(['a', 'b', 'c', 'd'])
+
+  const source = page.getByTestId('session-a')
+  const target = page.getByTestId('session-b')
+  await source.hover()
+  const handleBox = await source.locator('.handle').boundingBox()
+  const targetBox = await target.boundingBox()
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + 20, { steps: 4 })
+  await page.mouse.move(handleBox.x + handleBox.width / 2, targetBox.y + targetBox.height * 0.8, { steps: 12 })
+  await page.mouse.up()
+
+  // The app puts a just above d, which is under b, instead of above c.
+  await expect.poll(async () => {
+    const command = await lastBridgeCommand(page, 'MoveSession')
+    return command && command.payload.uuids
+  }).toEqual(['a', 'd'])
+})
+
 test('drops unused-tag suggestions about @Pinned from older Mac builds', async ({ page }) => {
   await openDashboard(page, {
     initialSessions: sessions,
