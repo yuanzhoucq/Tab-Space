@@ -583,6 +583,17 @@
       editingSessionUuid(id) {
         if (id === this.session.uuid) this.prepareSessionEdit(this.session)
       },
+      // A refresh from the app replaces the session being edited with a copy
+      // that has none of the edits. Cancel then returns to that copy, so the
+      // card can never keep, and later save, edits the user cancelled.
+      session(next) {
+        if (!this.editSnapshot || next === this.editSnapshot.session || !this.isEditingSession(next)) return
+        this.editSnapshot = {
+          session: next,
+          title: next.title,
+          sites: next.sites.map(site => ({...site}))
+        }
+      },
       showTagBtns() {
         this.tagEditorId = false
       },
@@ -686,8 +697,8 @@
       cancelSessionEdit(session) {
         if (!this.isEditingSession(session)) return
         const isNewSession = session.uuid.startsWith("new-")
-        // A refresh from the app replaces the session being edited, and the
-        // replacement never had the edits: it may be newer than the original.
+        // The snapshot follows a refresh that replaced the session (see the
+        // session watcher), so it is never older than the copy shown.
         if (!isNewSession && this.editSnapshot && this.editSnapshot.session === session) {
           session.title = this.editSnapshot.title
           session.sites = this.editSnapshot.sites.map(site => ({...site}))

@@ -2986,6 +2986,32 @@ test('paginates a large library before rendering cards in every view and search'
   await expect(pagination.getByTestId('pagination-next')).toBeEnabled()
 })
 
+test('cancelling an edit after a refresh keeps nothing the user cancelled', async ({ page }) => {
+  await openDashboard(page, { initialSessions: sessions })
+  const card = page.getByTestId('session-session-research')
+
+  await card.hover()
+  await card.getByTestId('edit-session').click()
+  await expect(card).toHaveClass(/session-editing/)
+  // iCloud brings the same sessions again while the card is being edited.
+  await page.evaluate(value => window.__tabspaceTest.emit('ReturnBookmarks', { value }), sessions)
+  await expect(card).toHaveClass(/session-editing/)
+  await expect(card.getByTestId('edit-site-url')).toHaveCount(2)
+
+  await card.getByTestId('remove-edit-site').nth(1).click()
+  await expect(card.getByTestId('edit-site-url')).toHaveCount(1)
+  await card.getByTestId('cancel-session-edit').click()
+  await expect(card).not.toHaveClass(/session-editing/)
+  await expect(card.getByTestId('visible-site')).toHaveCount(2)
+
+  await card.hover()
+  await card.getByTestId('toggle-favorite').click()
+  await expect.poll(async () => {
+    const command = await lastBridgeCommand(page, 'UpdateSession')
+    return command && command.payload.bookmarks[0].sites.length
+  }).toBe(2)
+})
+
 test('creates a session and appends it through the native bridge', async ({ page }) => {
   await openDashboard(page, { initialSessions: sessions })
 
