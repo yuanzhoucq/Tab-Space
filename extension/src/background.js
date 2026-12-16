@@ -2361,9 +2361,11 @@
       const operation = dashboardCommandToOperation(message)
       let result
       // What is waiting to be written goes first: a list shows it, and a
-      // cleared archive must not get it back later.
-      if (archive && (operation.method === "archive.list"
-          || (operation.method === "archive.delete" && operation.params.all))) await archive.retryOutbox()
+      // cleared archive must not get it back later. Clearing also writes the
+      // period now, so a page closed in the last seconds is cleared with it
+      // instead of returning in the period that follows.
+      if (archive && operation.method === "archive.list") await archive.retryOutbox()
+      if (archive && operation.method === "archive.delete" && operation.params.all) await archive.writeNow()
       // A deleted window of the period this browser is recording leaves it
       // here first, so no later write brings it back.
       if (operation.method === "archive.deleteWindow" && archive) {

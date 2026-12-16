@@ -340,6 +340,28 @@ test('a period filed by a retry and then deleted does not bring its closed pages
   assert.deepEqual(titles(last(h)), [['a', 'c']])
 })
 
+test('a page closed just before the archive is cleared does not come back', async () => {
+  const h = harness({ tabs: [tab(1, 10, 'a')] })
+  await h.tracker.start(false)
+  await open(h, [tab(1, 10, 'a'), tab(2, 10, 'b')])
+  await h.advance(3000)
+  const cleared = last(h)
+
+  // c is opened and closed, and the archive is cleared before its write is due.
+  await open(h, [tab(1, 10, 'a'), tab(3, 10, 'c')])
+  h.tracker.tabRemoved(3, { windowId: 10, isWindowClosing: false })
+  h.setTabs([tab(1, 10, 'a')])
+  await h.tracker.writeNow()
+  assert.deepEqual(titles(last(h)), [['a', 'b', 'c']])
+
+  h.replyWith(payload => payload.id === cleared.id ? { archived: false, dismissed: true } : { archived: true })
+  await open(h, [tab(1, 10, 'a'), tab(4, 10, 'd')])
+  await h.advance(3000)
+  await h.advance(3000)
+  assert.notEqual(last(h).id, cleared.id)
+  assert.deepEqual(titles(last(h)), [['a', 'd']])
+})
+
 test('pages opened after a deletion are kept when a pause ends the period first', async () => {
   const h = harness({ tabs: [tab(1, 10, 'a')] })
   await h.tracker.start(false)
