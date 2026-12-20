@@ -1,0 +1,26 @@
+﻿{
+  "collections": [
+    {
+      "title": "Research",
+      "folders": [
+        {
+          "title": "",
+          "type": "normal",
+          "state": "normal",
+          "incognito": false,
+          "links": [
+            { "title": "Example", "titleOriginal": "Example Domain", "url": "https://example.com/", "pinned": true },
+            { "title": "", "url": "https://example.org/docs" }
+          ]
+        },
+        {
+          "links": [
+            { "title": "Settings", "url": "chrome://settings" },
+            { "title": "Recipes", "url": "https://example.net/recipes" }
+          ]
+        }
+      ]
+    },
+    { "title": "", "folders": [{ "links": [{ "title": "News", "url": "https://example.com/news" }] }] }
+  ]
+}

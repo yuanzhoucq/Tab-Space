@@ -3847,6 +3847,89 @@ test('imports a TabXpert JSON export', async ({ page }) => {
   await expect(page.locator('.session')).toHaveCount(5)
 })
 
+test('imports a Toby JSON export, one session per collection', async ({ page }) => {
+  await openDashboard(page, { initialSessions: sessions })
+
+  await page.getByTestId('import-toby-input')
+    .setInputFiles(path.join(__dirname, 'fixtures', 'toby-export.json'))
+
+  await expect.poll(() => lastBridgeCommand(page, 'AppendSessions')).toMatchObject({
+    payload: {
+      bookmarks: [{
+        title: 'Reading',
+        sites: [
+          { title: 'Example', url: 'https://example.com/' },
+          { title: 'https://example.org/docs', url: 'https://example.org/docs' }
+        ],
+        tags: []
+      }, {
+        title: 'From Toby',
+        sites: [{ title: 'Recipes', url: 'https://example.net/recipes' }],
+        tags: []
+      }]
+    }
+  })
+  expect((await lastBridgeCommand(page, 'AppendSessions')).payload.bookmarks).toHaveLength(2)
+})
+
+test('imports a Session Buddy JSON export, folding its windows into one session', async ({ page }) => {
+  await openDashboard(page, { initialSessions: sessions })
+
+  await page.getByTestId('import-session-buddy-input')
+    .setInputFiles(path.join(__dirname, 'fixtures', 'session-buddy-export.json'))
+
+  await expect.poll(() => lastBridgeCommand(page, 'AppendSessions')).toMatchObject({
+    payload: {
+      bookmarks: [{
+        title: 'Research',
+        sites: [
+          { title: 'Example', url: 'https://example.com/' },
+          { title: 'https://example.org/docs', url: 'https://example.org/docs' },
+          { title: 'Recipes', url: 'https://example.net/recipes' }
+        ],
+        tags: []
+      }, {
+        title: 'From Session Buddy',
+        sites: [{ title: 'News', url: 'https://example.com/news' }]
+      }]
+    }
+  })
+  expect((await lastBridgeCommand(page, 'AppendSessions')).payload.bookmarks[0].sites).toHaveLength(3)
+})
+
+test('imports a Session Buddy v3 backup with its saved times', async ({ page }) => {
+  await openDashboard(page, { initialSessions: sessions })
+
+  const backup = {
+    format: 'nxs.json.v1',
+    sessions: [{
+      type: 'saved',
+      name: 'Saved trip',
+      created: 1791899409123,
+      windows: [{ tabs: [{ title: 'Map', url: 'https://example.com/map' }] }]
+    }, {
+      type: 'previous',
+      windows: [{ tabs: [] }]
+    }]
+  }
+  await page.getByTestId('import-session-buddy-input').setInputFiles({
+    name: 'session_buddy_backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup))
+  })
+
+  await expect.poll(() => lastBridgeCommand(page, 'AppendSessions')).toMatchObject({
+    payload: {
+      bookmarks: [{
+        timestamp: 1791899409,
+        title: 'Saved trip',
+        sites: [{ title: 'Map', url: 'https://example.com/map' }]
+      }]
+    }
+  })
+  expect((await lastBridgeCommand(page, 'AppendSessions')).payload.bookmarks).toHaveLength(1)
+})
+
 test('names an import too large to send instead of dropping it silently', async ({ page }) => {
   await openDashboard(page, { initialSessions: sessions })
   const appendCount = await bridgeCommandCount(page, 'AppendSessions')

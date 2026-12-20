@@ -13,6 +13,20 @@
       <input type="file" id="tabxpert-file-input" data-testid="import-tabxpert-input"
              @change="importFile" accept=".json" />
     </span>
+    <span>
+      <label for="toby-file-input" class="link" data-testid="import-toby">
+        {{lang.import}} <span>Toby</span>(<code>.json</code>)
+      </label>
+      <input type="file" id="toby-file-input" data-testid="import-toby-input"
+             @change="importFile" accept=".json" />
+    </span>
+    <span>
+      <label for="session-buddy-file-input" class="link" data-testid="import-session-buddy">
+        {{lang.import}} <span>Session Buddy</span>(<code>.json</code>)
+      </label>
+      <input type="file" id="session-buddy-file-input" data-testid="import-session-buddy-input"
+             @change="importFile" accept=".json" />
+    </span>
     <span class="link" data-testid="import-onetab" @click="$emit('open-onetab')">{{lang.import}} OneTab</span>
     <!-- Every importer here exists because someone had a real export from
          that app; this asks for the next one, sample file included. -->
@@ -99,7 +113,9 @@ export default {
 }
 
 #file-input,
-#tabxpert-file-input {
+#tabxpert-file-input,
+#toby-file-input,
+#session-buddy-file-input {
   display: none;
 }
 

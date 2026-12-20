@@ -1,0 +1,27 @@
+{
+  "version": 4,
+  "groups": [
+    {
+      "name": "Import - Work",
+      "lists": [
+        {
+          "title": "Reading",
+          "cards": [
+            { "title": "Example Domain", "customTitle": "Example", "customDescription": "", "url": "https://example.com/" },
+            { "title": "", "url": "https://example.org/docs" },
+            { "title": "No address", "url": "" }
+          ],
+          "labels": []
+        },
+        { "title": "Empty", "cards": [] }
+      ]
+    },
+    {
+      "name": "Personal",
+      "lists": [
+        { "title": "", "cards": [{ "title": "Recipes", "url": "https://example.net/recipes" }] }
+      ]
+    }
+  ],
+  "labels": {}
+}

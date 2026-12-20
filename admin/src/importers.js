@@ -85,6 +85,74 @@ export function parseTabXpert(data) {
     .filter(session => session.sites.length > 0)
 }
 
+function linkSites(links, titleOf) {
+  return (Array.isArray(links) ? links : [])
+    .filter(link => link && validURL(link.url))
+    .map(link => ({ title: titleOf(link) || link.url, url: link.url }))
+}
+
+function trimmed(value) {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+// Toby's JSON export: older ones list collections at the top
+// (`{ lists: [{ title, cards }] }`), newer ones nest them in groups
+// (`{ version: 4, groups: [{ name, lists }] }`). A card the user renamed keeps
+// the new name in `customTitle`. Each collection becomes a session.
+export function isTobyExport(data) {
+  if (!data || Array.isArray(data) || typeof data !== "object") return false
+  if (Array.isArray(data.lists)) return true
+  return Array.isArray(data.groups) && data.groups.some(group => group && Array.isArray(group.lists))
+}
+
+export function parseToby(data) {
+  const lists = Array.isArray(data.lists) ? data.lists.slice() : []
+  for (const group of Array.isArray(data.groups) ? data.groups : []) {
+    if (group && Array.isArray(group.lists)) lists.push(...group.lists)
+  }
+  return lists
+    .filter(list => list && typeof list === "object")
+    .map(list => ({
+      timestamp: nowInSeconds(),
+      sites: linkSites(list.cards, card => trimmed(card.customTitle) || trimmed(card.title)),
+      title: trimmed(list.title) || "From Toby",
+      tags: []
+    }))
+    .filter(session => session.sites.length > 0)
+}
+
+// Session Buddy's JSON: v4 exports and backups hold `collections` of
+// `folders` of `links`; v3 backups hold `sessions` of `windows` of `tabs`, and
+// either spelling may turn up in either. `name` wins over `title`, as Session
+// Buddy reads it. A collection's windows are folded into one session, the way
+// it shows them together.
+export function isSessionBuddyExport(data) {
+  return Boolean(data) && !Array.isArray(data) && typeof data === "object" &&
+    (Array.isArray(data.collections) || Array.isArray(data.sessions))
+}
+
+export function parseSessionBuddy(data) {
+  const collections = Array.isArray(data.collections) ? data.collections : data.sessions
+  return collections
+    .filter(collection => collection && typeof collection === "object")
+    .map(collection => {
+      const sites = []
+      const folders = collection.folders || collection.windows
+      for (const folder of Array.isArray(folders) ? folders : []) {
+        if (!folder || typeof folder !== "object") continue
+        sites.push(...linkSites(folder.links || folder.tabs, link => trimmed(link.title)))
+      }
+      const created = Number(collection.created)
+      return {
+        timestamp: created > 0 ? parseInt(created / 1000) : nowInSeconds(),
+        sites,
+        title: trimmed(collection.name) || trimmed(collection.title) || "From Session Buddy",
+        tags: []
+      }
+    })
+    .filter(session => session.sites.length > 0)
+}
+
 // Tab-Space's own .tabspace backups: either the session objects themselves or
 // the older compact [timestamp, [[title, url]], title, [tag]] arrays.
 export function parseTabSpaceBackup(data) {
@@ -100,9 +168,13 @@ export function parseTabSpaceBackup(data) {
   return data
 }
 
-// Any file picked from the import menu: TabXpert's JSON export is recognised
-// by its shape, so it does not matter which entry the file came through.
+// Any file picked from the import menu: the other apps' JSON exports are
+// recognised by their shape, so it does not matter which entry the file came
+// through. Some exports start with a byte-order mark, which JSON.parse refuses.
 export function parseImportFile(text) {
-  const data = JSON.parse(text)
-  return isTabXpertExport(data) ? parseTabXpert(data) : parseTabSpaceBackup(data)
+  const data = JSON.parse(String(text).replace(/^\uFEFF/, ""))
+  if (isTabXpertExport(data)) return parseTabXpert(data)
+  if (isSessionBuddyExport(data)) return parseSessionBuddy(data)
+  if (isTobyExport(data)) return parseToby(data)
+  return parseTabSpaceBackup(data)
 }
