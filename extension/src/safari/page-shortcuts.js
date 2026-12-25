@@ -45,7 +45,25 @@
     area.remove()
   }
 
+  // Keys whose press began in this page. A shortcut runs on key up, and the
+  // key up of a press made in another app lands here when that app quits and
+  // Safari comes to the front: Control-Q there would close the other tabs.
+  // Auto-repeat does not count as a press, since a key still held at that
+  // moment repeats here too. Leaving the page forgets every key, because its
+  // key up may never arrive.
+  const pressedKeys = new Set()
+  const keyId = event => event.code || event.key.toLowerCase()
+
+  // Capturing on window, so a page that stops the event cannot hide a press.
+  window.addEventListener("keydown", event => {
+    if (!event.repeat && event.key) pressedKeys.add(keyId(event))
+  }, true)
+  window.addEventListener("blur", event => {
+    if (event.target === window) pressedKeys.clear()
+  })
+
   document.addEventListener("keyup", event => {
+    if (!event.key || !pressedKeys.delete(keyId(event))) return
     if (!event.ctrlKey || event.metaKey || event.altKey) return
     if (settings["disable-shortcuts"] === "true") return
     const requiresShift = settings["shift-shortcuts"] === "true"
