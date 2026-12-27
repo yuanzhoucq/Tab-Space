@@ -163,3 +163,18 @@ test("each unanswered test waits longer before the next one", async () => {
   const wait = stored.until - Date.now()
   assert.ok(wait > page.BACKOFF_STEPS_MS[1] - 1000 && wait <= page.BACKOFF_STEPS_MS[1])
 })
+
+test("a failed test counts even when its timer fires before the clock reaches the deadline", async () => {
+  const storage = memoryStorage({ [native.BACKOFF_STORAGE_KEY]: { until: Date.now() - 1, failures: 1 } })
+  const page = freshPage()
+  // Timers and Date.now() round differently; a stopped clock is the extreme case.
+  const realNow = Date.now
+  const frozen = realNow()
+  Date.now = () => frozen
+  try {
+    await assert.rejects(page.send({ op: "ui.probe" }, { runtime: silent, storage, timeoutMs: 5 }), isTimeout)
+  } finally {
+    Date.now = realNow
+  }
+  assert.deepEqual(storage.data[page.BACKOFF_STORAGE_KEY], { until: frozen + page.BACKOFF_STEPS_MS[1], failures: 2 })
+})
