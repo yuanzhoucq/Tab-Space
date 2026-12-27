@@ -177,7 +177,7 @@
     return "unknown"
   }
 
-  function isSavableUrl(rawUrl) {
+  function isPageUrlWithScheme(rawUrl, protocols) {
     if (typeof rawUrl !== "string" || rawUrl.length === 0) return false
     let url
     try {
@@ -186,7 +186,21 @@
       return false
     }
     if (isDashboardOrigin(url.origin)) return false
-    return ["http:", "https:", "file:", "ftp:"].includes(url.protocol)
+    return protocols.includes(url.protocol)
+  }
+
+  // What a session can hold. The app lists only web pages when it reads a
+  // session back, so a local file saved into one was never seen again, and
+  // Save & Close had already closed its tab. Anything refused here is left
+  // out of the save, and so stays open.
+  function isSavableUrl(rawUrl) {
+    return isPageUrlWithScheme(rawUrl, ["http:", "https:"])
+  }
+
+  // What auto-save records and the dashboard can reopen. The auto-saved list
+  // shows local files too, so they are kept there.
+  function isRestorableUrl(rawUrl) {
+    return isPageUrlWithScheme(rawUrl, ["http:", "https:", "file:", "ftp:"])
   }
 
   function isSavableTab(tab) {
@@ -312,7 +326,7 @@
   const ARCHIVE_FINAL_ERRORS = ["unsupported_method", "unsupported_command", "pro_required", "invalid_archive"]
 
   function isArchivableTab(tab) {
-    return Boolean(tab && Number.isInteger(tab.id) && !tab.incognito && !tab.pinned && isSavableUrl(tab.url))
+    return Boolean(tab && Number.isInteger(tab.id) && !tab.incognito && !tab.pinned && isRestorableUrl(tab.url))
   }
 
   function newArchivePeriod(at) {
@@ -2281,7 +2295,7 @@
       let first = true
       let restoredCount = 0
       for (const site of sites) {
-        if (!isSavableUrl(site.url)) continue
+        if (!isRestorableUrl(site.url)) continue
         await browserApi.createTab({ url: site.url, active: first })
         first = false
         restoredCount += 1
@@ -2296,7 +2310,7 @@
       for (const sites of windows || []) {
         const urls = (Array.isArray(sites) ? sites : [])
           .map(site => site && site.url)
-          .filter(url => isSavableUrl(url))
+          .filter(url => isRestorableUrl(url))
         if (urls.length === 0) continue
         await openWindowWithUrls(browserApi, urls)
         restoredCount += urls.length
@@ -2312,7 +2326,7 @@
         tab && Number.isInteger(tab.id) && tab.url === url) : []
       const tab = tabs.find(item => item.windowId === params.windowId) || tabs[0]
       if (tab) return activateSwitcherTab(tab.id, tab.windowId)
-      if (!isSavableUrl(url)) throw new BridgeError("invalid_url", "The requested page is invalid.")
+      if (!isRestorableUrl(url)) throw new BridgeError("invalid_url", "The requested page is invalid.")
       await browserApi.createTab({ url, active: true })
       return { activated: false }
     }
@@ -2901,6 +2915,7 @@
     isDashboardUrl,
     isSavableTab,
     isSavableUrl,
+    isRestorableUrl,
     normalizeTabs,
     popupSessionOptions,
     portCandidates,
