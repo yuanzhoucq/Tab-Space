@@ -715,6 +715,31 @@ test('Safari Save & Close keeps the active tab when the dashboard lives in anoth
   assert.deepEqual(browserApi.calls.at(-1), ['remove', [41, 43]])
 })
 
+// Offline, the dashboard's tab stays on "Untitled" and Safari 17 leaves calls
+// about it unanswered. The pages are saved by then, so they still close.
+test('Safari Save & Close closes the saved tabs when an open dashboard never answers', async () => {
+  const never = () => new Promise(() => {})
+  const waits = { dashboardRefreshWaitMs: 5, dashboardOpenWaitMs: 5 }
+  const options = { closeTabsAfterSave: true, openDashboardAfterSave: true, preserveActiveTab: true }
+  const dashboards = [{ id: 7, windowId: 1, url: 'https://app.mytab.space/' }]
+
+  const deaf = saveCloseApi({ dashboards })
+  deaf.sendTabMessage = never
+  let result = await background.createController({ browserApi: deaf, client: saveCloseClient, ...waits })
+    .saveTabIds([41, 42, 43], options)
+  assert.deepEqual(deaf.calls, [['update', 7, { active: true }], ['remove', [41, 42, 43]]])
+  assert.equal(result.closedTabs, true)
+
+  // Not known to be in this window, so the active tab keeps the window open.
+  const stuck = saveCloseApi({ dashboards })
+  stuck.sendTabMessage = never
+  stuck.updateTab = never
+  result = await background.createController({ browserApi: stuck, client: saveCloseClient, ...waits })
+    .saveTabIds([41, 42, 43], options)
+  assert.deepEqual(stuck.calls, [['remove', [41, 43]]])
+  assert.equal(result.postSaveErrors[0].error.code, 'dashboard_timeout')
+})
+
 test('Safari Save & Close keeps the active tab when the dashboard could not be opened', async () => {
   const browserApi = saveCloseApi()
   browserApi.createTab = async () => { throw Object.assign(new Error('blocked'), { code: 'blocked' }) }
