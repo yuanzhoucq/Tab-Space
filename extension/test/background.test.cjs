@@ -11,7 +11,7 @@ test('uses the documented deterministic loopback port range', () => {
   assert.deepEqual(background.portCandidates(), [53791, 53808, 53825, 53842, 53859, 53876, 53893, 53910, 53927, 53944])
 })
 
-test('filters privileged and dashboard tabs without discarding file tabs', () => {
+test('filters out every tab a session could not show again', () => {
   const tabs = [
     { id: 1, url: 'https://example.com', title: 'Example' },
     { id: 2, url: 'https://app.mytab.space/', title: 'Tab Space' },
@@ -19,12 +19,14 @@ test('filters privileged and dashboard tabs without discarding file tabs', () =>
     { id: 4, url: 'about:preferences', title: 'Preferences' },
     { id: 5, url: 'file:///tmp/notes.html', title: 'Notes' },
     { id: 6, url: 'https://example.com', title: 'Duplicate' },
-    { id: 7, url: 'https://pinned.example', title: 'Pinned', pinned: true }
+    { id: 7, url: 'https://pinned.example', title: 'Pinned', pinned: true },
+    { id: 8, url: 'ftp://example.com/file', title: 'FTP' },
+    { id: 9, url: 'http://localhost:3000/', title: 'Local server' }
   ]
 
   assert.deepEqual(
     background.normalizeTabs(tabs, { ignorePinned: true, ignoreDuplicates: true }).map(tab => tab.id),
-    [1, 5]
+    [1, 9]
   )
 })
 
@@ -654,9 +656,9 @@ test('runs remembered post-save actions only after the native acknowledgement', 
   assert.deepEqual(result.postSaveErrors, [])
 })
 
-function saveCloseApi({ dashboards = [], createdWindowId = 1 } = {}) {
+function saveCloseApi({ dashboards = [], createdWindowId = 1, pages = null } = {}) {
   const calls = []
-  const pages = [
+  pages = pages || [
     { id: 41, windowId: 1, title: 'One', url: 'https://one.example' },
     { id: 42, windowId: 1, title: 'Two', url: 'https://two.example', active: true },
     { id: 43, windowId: 1, title: 'Three', url: 'https://three.example' }
@@ -727,6 +729,64 @@ test('Safari Save & Close keeps the active tab when the dashboard could not be o
   assert.deepEqual(browserApi.calls.at(-1), ['remove', [41, 43]])
   assert.equal(result.openedDashboard, false)
   assert.equal(result.postSaveErrors[0].action, 'openDashboard')
+})
+
+// The app shows only web pages when it reads a session back, so whatever a save
+// closes must be a web page the app was given.
+const mixedPages = [
+  { id: 51, windowId: 1, title: 'Web', url: 'https://one.example' },
+  { id: 52, windowId: 1, title: 'report.pdf', url: 'file:///Users/me/report.pdf', active: true },
+  { id: 53, windowId: 1, title: 'FTP', url: 'ftp://files.example/a' },
+  { id: 54, windowId: 1, title: 'Web 2', url: 'http://two.example' }
+]
+
+function recordingClient(settings = {}) {
+  const requests = []
+  return {
+    requests,
+    request: async (method, params) => {
+      requests.push([method, params])
+      return method === 'settings.get' ? { value: settings[params.name] || 'false' } : { sessions: [] }
+    },
+    pair: async () => {},
+    connect: async () => {}
+  }
+}
+
+for (const [name, settings, options] of [
+  ['a new session', {}, {}],
+  ['an existing session', {}, { destinationSessionUuid: 'session-123' }],
+  ['a session per window', { 'save-all-windows': 'true' }, { allWindowsIfEnabled: true }]
+]) {
+  test(`Save & Close to ${name} leaves local files open instead of losing them`, async () => {
+    const browserApi = saveCloseApi({ pages: mixedPages })
+    const client = recordingClient(settings)
+    const controller = background.createController({ browserApi, client })
+    const result = await controller.saveTabIds([51, 52, 53, 54], {
+      closeTabsAfterSave: true,
+      openDashboardAfterSave: true,
+      preserveActiveTab: true,
+      ...options
+    })
+    const [, params] = client.requests.find(([method]) => method.startsWith('sessions.append'))
+    const sites = params.sites || params.sessions.flatMap(session => session.sites)
+    assert.deepEqual(sites.map(site => site.url), ['https://one.example', 'http://two.example'])
+    assert.deepEqual(browserApi.calls.filter(([call]) => call === 'remove'), [['remove', [51, 54]]])
+    assert.equal(result.savedCount, 2)
+    assert.deepEqual(result.tabIds, [51, 54])
+  })
+}
+
+test('a save with nothing but a local file is refused and closes nothing', async () => {
+  const browserApi = saveCloseApi({ pages: [mixedPages[1]] })
+  const client = recordingClient()
+  const controller = background.createController({ browserApi, client })
+  assert.deepEqual(await controller.listPopupTabs(), [])
+  await assert.rejects(controller.saveTabIds([52], { closeTabsAfterSave: true }), { code: 'no_web_tabs' })
+  await assert.rejects(controller.saveCurrentTab(), { code: 'no_web_tabs' })
+  await assert.rejects(controller.saveSites([{ title: 'report.pdf', url: 'file:///Users/me/report.pdf' }]), { code: 'no_web_tabs' })
+  assert.deepEqual(browserApi.calls, [])
+  assert.equal(client.requests.some(([method]) => method.startsWith('sessions.')), false)
 })
 
 test('appends selected tabs to an existing session through the atomic native method', async () => {

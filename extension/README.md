@@ -212,6 +212,11 @@ after the macOS app acknowledges that it has persisted the session. The popup
 can remember whether to open the Dashboard or close the saved tabs afterward;
 tab closing still runs only after that acknowledgement.
 
+A session holds web pages (`http` and `https`) only, because that is all the app
+shows when it reads one back. Tabs with any other address, such as a PDF opened
+from disk, are left out of the save and stay open. Auto-save does record local
+files; its list shows them.
+
 The macOS tab switcher reaches this extension over the same bridge, through two
 capabilities advertised separately at handshake: `switcher.tabs.v1` lists the
 open tabs, and `switcher.tabs.close.v1` closes tabs. A close carries

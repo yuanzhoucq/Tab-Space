@@ -805,3 +805,19 @@ test('without access to every website, no tab is read until access is given', as
   assert.equal(await h.tracker.readsTabs(), true)
   assert.ok(titles(last(h))[0].includes('c'))
 })
+
+// The auto-saved list shows local files, so unlike a session it can hold them,
+// and it can open them again.
+test('local files are auto-saved and can be reopened, though a session cannot hold them', async () => {
+  const url = 'file:///Users/me/report.pdf'
+  const tab = { id: 1, windowId: 1, url, title: 'report.pdf' }
+  assert.equal(background.isArchivableTab(tab), true)
+  assert.equal(background.isSavableTab(tab), false)
+  const created = []
+  const controller = background.createController({
+    browserApi: { queryTabs: async () => [], createTab: async properties => { created.push(properties.url) } },
+    client: { request: async () => ({}) }
+  })
+  assert.deepEqual(await controller.restoreSessions([{ sites: [{ url }] }]), { restoredCount: 1 })
+  assert.deepEqual(created, [url])
+})
