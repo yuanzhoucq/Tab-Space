@@ -2220,7 +2220,7 @@
       let openedDashboard = false
       if (options.openDashboardAfterSave) {
         try {
-          await openDashboard()
+          await openDashboardAfterSave()
           openedDashboard = true
         } catch (error) {
           postSaveErrors.push({ action: "openDashboard", error: serializeError(error) })
@@ -2277,7 +2277,7 @@
       }
       if (options.openDashboardAfterSave && !dashboardFirst) {
         try {
-          await openDashboard()
+          await openDashboardAfterSave()
           openedDashboard = true
         } catch (error) {
           postSaveErrors.push({ action: "openDashboard", error: serializeError(error) })
