@@ -84,14 +84,16 @@
   // While cooling down nothing is sent. Once the cool-down has passed, the
   // request let through is the one that tests the handler; the window is
   // pushed out by its deadline so that nothing else — not even the next
-  // background page — tests it at the same time.
+  // background page — tests it at the same time. Resolves to null when nothing
+  // may be sent, otherwise to the window this request reserved if it is the test.
   async function admit(storage, timeoutMs) {
     const state = await loadBackoff(storage)
-    if (state.failures === 0) return true
+    if (state.failures === 0) return { reservedUntil: null }
     const now = Date.now()
-    if (state.until > now) return false
-    storeBackoff(storage, { until: now + Math.min(timeoutMs, DEFAULT_TIMEOUT_MS), failures: state.failures })
-    return true
+    if (state.until > now) return null
+    const reservedUntil = now + Math.min(timeoutMs, DEFAULT_TIMEOUT_MS)
+    storeBackoff(storage, { until: reservedUntil, failures: state.failures })
+    return { reservedUntil }
   }
 
   function answered(storage) {
@@ -99,15 +101,17 @@
     if (backoff && backoff.failures > 0) storeBackoff(storage, IDLE_BACKOFF)
   }
 
-  function unanswered(storage, sentAt) {
+  function unanswered(storage, sentAt, reservedUntil) {
     // Another request was answered while this one waited: the handler is
     // alive and this request is merely slow.
     if (lastAnswerAt > sentAt) return
     const state = backoff || IDLE_BACKOFF
     const now = Date.now()
     // Requests sent together time out together; the first one starts the
-    // cool-down and the rest change nothing.
-    if (state.until > now) return
+    // cool-down and the rest change nothing. The window a test reserved for
+    // itself is no such cool-down: a timer can fire a millisecond before
+    // Date.now() reaches its deadline, and the failed test must still count.
+    if (state.until > now && state.until !== reservedUntil) return
     const failures = state.failures + 1
     const delay = BACKOFF_STEPS_MS[Math.min(failures, BACKOFF_STEPS_MS.length) - 1]
     storeBackoff(storage, { until: now + delay, failures })
@@ -128,15 +132,15 @@
     const timeoutMs = options.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : options.timeoutMs
     const storage = storageFor(options)
 
-    return admit(storage, timeoutMs).then(admitted => {
-      if (!admitted) {
+    return admit(storage, timeoutMs).then(admission => {
+      if (!admission) {
         throw new NativeMessageError("native_unresponsive", "Tab Space is not responding. Try again in a minute, or restart Safari.")
       }
-      return deliver(runtime, message, timeoutMs, storage)
+      return deliver(runtime, message, timeoutMs, storage, admission.reservedUntil)
     })
   }
 
-  function deliver(runtime, message, timeoutMs, storage) {
+  function deliver(runtime, message, timeoutMs, storage, reservedUntil) {
     const sentAt = Date.now()
     return new Promise((resolve, reject) => {
       let settled = false
@@ -159,7 +163,7 @@
       })
       const fail = finish(error => reject(normalizeError(error)))
       timer = setTimeout(() => {
-        unanswered(storage, sentAt)
+        unanswered(storage, sentAt, reservedUntil)
         fail(new NativeMessageError("native_timeout", `Native operation ${message.op} timed out after ${timeoutMs} ms.`))
       }, timeoutMs)
 

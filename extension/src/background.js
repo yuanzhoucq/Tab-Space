@@ -37,6 +37,10 @@
   const DASHBOARD_ORIGIN = DASHBOARD_ORIGINS[0]
   // How long opening a dashboard waits for the app to start timing it.
   const DASHBOARD_TIMING_WAIT_MS = 250
+  // How long a save waits for an open dashboard to take its refresh, and for
+  // the dashboard to come forward, before it goes on without them.
+  const DASHBOARD_REFRESH_WAIT_MS = 1000
+  const DASHBOARD_OPEN_WAIT_MS = 5000
   const SITE_ACCESS_REPORT_KEY = "tabspace-safari-site-access-report"
   const STORAGE_KEYS = {
     clientId: "tabspace-client-id",
@@ -88,6 +92,16 @@
       patterns.push(`https://${suffix}/*`, `https://*.${suffix}/*`)
     }
     return patterns
+  }
+
+  // Rejects once `milliseconds` pass without an answer. Safari can leave a call
+  // about a tab that is still loading unanswered for as long as it loads.
+  function answerWithin(promise, milliseconds, code) {
+    return new Promise((resolve, reject) => {
+      const timer = root.setTimeout(
+        () => reject(new BridgeError(code, `No answer within ${milliseconds} ms.`)), milliseconds)
+      Promise.resolve(promise).then(resolve, reject).finally(() => root.clearTimeout(timer))
+    })
   }
 
   async function queryDashboardTabs(browserApi) {
@@ -2011,7 +2025,14 @@
       new BridgeError("unsupported_command", "This dashboard browser command is unavailable.")))
     const delay = options.delay || (milliseconds =>
       new Promise(resolve => root.setTimeout(resolve, milliseconds)))
-    const notifyDashboards = options.notifyDashboards || createDashboardChangeNotifier(browserApi)
+    const tellDashboards = options.notifyDashboards || createDashboardChangeNotifier(browserApi)
+    // Pages are saved by the time either of these runs, and what follows — for
+    // Save & Close, closing them — must not depend on the dashboard: offline its
+    // tab never finishes loading.
+    const notifyDashboards = revision =>
+      answerWithin(tellDashboards(revision), options.dashboardRefreshWaitMs || DASHBOARD_REFRESH_WAIT_MS, "dashboard_timeout")
+    const openDashboardAfterSave = () =>
+      answerWithin(openDashboard(), options.dashboardOpenWaitMs || DASHBOARD_OPEN_WAIT_MS, "dashboard_timeout")
     const activations = options.activations || null
     const archive = options.archive || null
     const timesDashboardOpens = options.timesDashboardOpens === true
@@ -2199,7 +2220,7 @@
       let openedDashboard = false
       if (options.openDashboardAfterSave) {
         try {
-          await openDashboard()
+          await openDashboardAfterSave()
           openedDashboard = true
         } catch (error) {
           postSaveErrors.push({ action: "openDashboard", error: serializeError(error) })
@@ -2233,7 +2254,7 @@
       const dashboardFirst = Number.isInteger(activeTabId) && options.openDashboardAfterSave
       if (dashboardFirst) {
         try {
-          const opened = await openDashboard()
+          const opened = await openDashboardAfterSave()
           openedDashboard = true
           dashboardWindowId = opened && opened.windowId
         } catch (error) {
@@ -2256,7 +2277,7 @@
       }
       if (options.openDashboardAfterSave && !dashboardFirst) {
         try {
-          await openDashboard()
+          await openDashboardAfterSave()
           openedDashboard = true
         } catch (error) {
           postSaveErrors.push({ action: "openDashboard", error: serializeError(error) })
